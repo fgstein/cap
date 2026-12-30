@@ -1,0 +1,37 @@
+# Cap
+
+**Télécharger l'APK :** https://github.com/fgstein/cap/releases/download/latest/cap.apk
+(mis à jour automatiquement à chaque push par GitHub Actions).
+
+Application Android pour ne rien oublier : elle relance tant que ce n'est pas fait.
+
+![Accueil](docs/screenshots/1_accueil.jpg) ![Alarme](docs/screenshots/3_alarme.jpg) ![Réglages](docs/screenshots/4_reglages.jpg)
+
+## Principe
+
+- Une chose à faire est due dans la journée, ou à une heure précise.
+- Dans la journée : rappel à 9 h, puis toutes les heures. À heure fixe : à l'heure dite, puis toutes les 30 min.
+- Importante : alarme plein écran avec vibration, même en silencieux, puis toutes les 30 min.
+- Chaque rappel propose « Fait », « +1 h » et « Demain ».
+- Silence la nuit : 21 h - 8 h en semaine, minuit - 9 h les nuits de vendredi et samedi. Une heure choisie exprès sonne quand même.
+- Compteur permanent en haut de l'écran, et widget à cocher.
+- Fréquences et silence réglables. Aucun accès à Internet.
+
+## Compiler
+
+Prérequis : JDK 17+ et le SDK Android (plateforme 36), indiqué dans `local.properties` (`sdk.dir=...`).
+
+```bash
+./gradlew testDebugUnitTest   # tests
+./gradlew assembleRelease     # APK : app/build/outputs/apk/release/app-release.apk
+./gradlew testDebugUnitTest -Proborazzi.test.record=true   # captures d'écran dans app/build/ecrans
+```
+
+## S'y retrouver
+
+- `Planner.kt` : quand rappeler (fréquences, silence), sans dépendance à Android
+- `Reminders.kt` : toute modification passe par là, puis `refresh()` met à jour notifications, alarme, widget et prochain réveil
+- `Notifs.kt`, `AlarmService.kt`, `CapWidget.kt` : ce que l'on voit et entend hors de l'appli
+- `ui/` : les écrans
+
+Police : Inter Tight, licence OFL (`licences/`).

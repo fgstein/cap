@@ -1,0 +1,110 @@
+package fr.cap.app
+
+import android.widget.FrameLayout
+import android.widget.TextView
+import androidx.activity.ComponentActivity
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.github.takahirom.roborazzi.captureRoboImage
+import fr.cap.app.ui.AlarmScreen
+import fr.cap.app.ui.CapTheme
+import fr.cap.app.ui.Check
+import fr.cap.app.ui.EditForm
+import fr.cap.app.ui.HistoryScreen
+import fr.cap.app.ui.HomeScreen
+import fr.cap.app.ui.SettingsScreen
+import fr.cap.app.ui.SetupScreen
+import fr.cap.app.ui.TaskActions
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.time.LocalDate
+
+/** Rendus des écrans à la taille du S23 (360 x 780) et parcours principaux. */
+@RunWith(AndroidJUnit4::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], qualifiers = "fr-w360dp-h780dp-xxhdpi")
+class ScreensTest {
+    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+    private val today = LocalDate.of(2026, 12, 30)
+    private val e = today.toEpochDay()
+    private val doneAt = today.atTime(10, 12).toMillis()
+    private val tasks = listOf(
+        Task(1, "Appeler le plombier", e - 1, since = 0),
+        Task(2, "Renouveler l’assurance auto", e, important = true, since = 0),
+        Task(3, "Dentiste", e, 14 * 60, since = 0),
+        Task(4, "Acheter des piles", e, since = 0),
+        Task(5, "Sortir les poubelles", e + 1, since = 0),
+        Task(6, "Appeler Mamie", e + 2, 18 * 60 + 30, since = 0),
+        Task(7, "Envoyer le colis", e, doneAt = doneAt, since = 0),
+    )
+    private val log = mutableListOf<String>()
+    private val actions = object : TaskActions {
+        override fun toggle(t: Task) { log += "toggle ${t.id}" }
+        override fun tomorrow(t: Task) { log += "tomorrow ${t.id}" }
+        override fun flag(t: Task) { log += "flag ${t.id}" }
+        override fun keep(t: Task) { log += "keep ${t.id}" }
+        override fun delete(t: Task) { log += "delete ${t.id}" }
+        override fun edit(t: Task) { log += "edit ${t.id}" }
+    }
+    private fun show(c: @Composable () -> Unit) = rule.setContent { CapTheme { androidx.compose.material3.Surface(content = c) } }
+    private fun shot(name: String) = rule.onRoot().captureRoboImage("build/ecrans/$name.png")
+
+    @Test fun accueil() {
+        show { HomeScreen(tasks, today, false, actions, { log += "add" }, {}, {}, {}) }
+        rule.onNodeWithText("4 choses à faire").assertExists()
+        rule.onNodeWithText("Appeler le plombier").performClick()
+        shot("accueil")
+        rule.onAllNodesWithText("Demain")[0].performClick()
+        rule.onNodeWithText("Important").performClick()
+        rule.onNodeWithContentDescription("Marquer comme fait : Dentiste").performClick()
+        rule.onNodeWithContentDescription("Ajouter une chose à faire").performClick()
+        assertEquals(listOf("tomorrow 1", "flag 1", "toggle 3", "add"), log)
+    }
+
+    @Test fun accueil_vide() { show { HomeScreen(emptyList(), today, true, actions, {}, {}, {}, {}) }; shot("vide") }
+    @Test fun accueil_reports() { show { HomeScreen(listOf(tasks[3].copy(postponed = 3)), today, false, actions, {}, {}, {}, {}) }; shot("reports") }
+
+    @Test fun ajout() {
+        var saved: Task? = null
+        show { EditForm(null, today, { saved = it }, {}, focus = false) }
+        rule.onNodeWithContentDescription("Chose à faire").performTextInput("Rendre les clés à Sam ")
+        rule.onNodeWithText("Demain").performClick()
+        rule.onNodeWithText("Important").performClick()
+        shot("ajout")
+        rule.onNodeWithText("Ajouter").performClick()
+        assertEquals(Task(title = "Rendre les clés à Sam", day = e + 1, important = true, since = 0), saved)
+    }
+
+    @Test fun modifier() { show { EditForm(tasks[5], today, {}, {}) }; shot("modifier") }
+    @Test fun reglages() { show { SettingsScreen(Settings(), {}, {}, {}) }; shot("reglages") }
+    @Test fun historique() { show { HistoryScreen(tasks + tasks[3].copy(id = 9, doneAt = doneAt - 86_400_000), today, {}, {}) }; shot("historique") }
+    @Test fun bienvenue() {
+        show { SetupScreen(listOf(Check("Notifications", "Pour afficher les rappels et le compteur du jour.", true) {}, Check("Batterie sans restriction", "Pour que Samsung ne mette pas Cap en veille.", false) {}, Check("Plein écran", "Pour l’alarme des choses importantes.", true) {}), true, {}, {}) }
+        shot("bienvenue")
+    }
+    @Test fun alarme() { show { AlarmScreen("Renouveler l’assurance auto", "9:00", "Sans réponse, l’alarme revient à 9:30", {}, {}, {}) }; shot("alarme") }
+
+    /** Robolectric ne sait pas remplir les listes de widget : voir WidgetHostActivity pour le contenu. */
+    @Test fun widget_cadre() {
+        val a = rule.activity
+        lateinit var box: FrameLayout
+        a.runOnUiThread {
+            box = FrameLayout(a)
+            box.addView(CapWidget.build(a, tasks.take(4), tasks.takeLast(1), today).apply(a, box))
+            a.setContentView(box, FrameLayout.LayoutParams(1040, 1000))
+        }
+        rule.waitForIdle()
+        assertEquals("4 aujourd’hui", box.findViewById<TextView>(R.id.title).text.toString())
+    }
+}
