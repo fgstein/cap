@@ -19,6 +19,9 @@ Application Android pour ne rien oublier : elle relance tant que ce n'est pas fa
 - Bouton dans le volet rapide avec le nombre de choses à faire. Dans la barre du haut, toutes les notifs portent ce nombre.
 - Notif verte permanente pour les objectifs : un à la fois, elle change toutes les heures hors silence.
 - Mode privé, par élément ou pour tout : notifs, alarme et widget n'affichent que le début des mots.
+- Bilan du soir (21 h) : ce qui reste, et « Tout à demain » (annulable), aussi présent dans la notif du compteur.
+- Note facultative sur une tâche, visible seulement quand on l'ouvre.
+- Sauvegarde chaque jour dans un fichier au choix (téléphone ou Drive), et restauration.
 - Compteur permanent en haut de l'écran, et widget à cocher.
 - Fréquences et silence réglables. Aucun accès à Internet.
 

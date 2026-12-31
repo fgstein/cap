@@ -27,14 +27,15 @@ class RemindersTest {
     private val app = ApplicationProvider.getApplicationContext<CapApp>()
     private val db = Room.inMemoryDatabaseBuilder(app, CapDb::class.java).allowMainThreadQueries().build()
     private val dao = db.tasks()
-    private val r = Reminders(app, dao, db.goals(), app.prefs)
+    private val r = Reminders(app, db, app.prefs)
     private val nm = app.getSystemService(NotificationManager::class.java)
     private val today = System.currentTimeMillis().toLocal().toLocalDate().toEpochDay()
 
     @Before fun setup() {
         shadowOf(app as Application).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
         // Sans silence, pour que le test donne le même résultat à toute heure.
-        app.prefs.save(Settings(quietFrom = 0, quietTo = 0, weekendFrom = 0, weekendTo = 0))
+        app.prefs.save(Settings(quietFrom = 0, quietTo = 0, weekendFrom = 0, weekendTo = 0, eveningAt = NEVER))
+        app.prefs.eveningDay = 0
     }
     @After fun close() { AlarmService.keepOnly(app, emptySet()); db.close() }
 
@@ -207,5 +208,75 @@ class RemindersTest {
         r.done(ids[2])
         assertNull("plus rien à rappeler", bundle())
         assertEquals("ic_n99", app.resources.getResourceEntryName(Notifs.icon(app, 140)))
+    }
+
+    @Test fun tout_a_demain_puis_annuler() = runBlocking {
+        val a = due("a"); val late = dao.insert(Task(title = "retard", day = today - 3, since = 0, postponed = 1))
+        val later = dao.insert(Task(title = "plus tard", day = today + 5, since = 0))
+        r.refresh()
+        fun actions() = shadowOf(nm).getNotification(1).actions.map { it.title.toString() }
+        assertEquals(listOf("Ajouter", "Tout à demain"), actions())
+        r.allTomorrow()
+        assertEquals(listOf(today + 1, today + 1, today + 5), listOf(a, late, later).map { dao.get(it)!!.day })
+        assertEquals(2, dao.get(late)!!.postponed)
+        assertNull(shown(a)); assertNull(shown(late))
+        assertEquals(listOf("Ajouter", "Annuler"), actions())
+        r.undoTomorrow()
+        assertEquals(listOf(today, today - 3, today + 5), listOf(a, late, later).map { dao.get(it)!!.day })
+        assertEquals(1, dao.get(late)!!.postponed)
+        assertEquals(listOf("Ajouter", "Tout à demain"), actions())
+        // Un autre geste ferme la possibilité d'annuler.
+        r.allTomorrow(); r.save(Task(title = "nouvelle", day = today, since = 0))
+        assertEquals(listOf("Ajouter", "Tout à demain"), actions())
+    }
+
+    @Test fun bilan_du_soir() = runBlocking {
+        val hour = System.currentTimeMillis().toLocal().hour
+        fun evening() = shadowOf(nm).getNotification(Notifs.EVENING_ID)
+        app.prefs.save(app.prefs.settings.value.copy(eveningAt = hour))
+        val a = dao.insert(Task(title = "Assurance", day = today, since = System.currentTimeMillis(), secret = true))
+        val b = dao.insert(Task(title = "b", day = today, since = System.currentTimeMillis()))
+        r.refresh()
+        assertEquals("Il reste 2 choses à faire", evening().extras.getCharSequence(Notification.EXTRA_TITLE).toString())
+        assertEquals("Ass…, b", evening().extras.getCharSequence(Notification.EXTRA_TEXT).toString())
+        assertEquals("Tout à demain", evening().actions.single().title)
+        r.done(b)
+        assertEquals("Il reste 1 chose à faire", evening().extras.getCharSequence(Notification.EXTRA_TITLE).toString())
+        // Balayé, il ne revient pas.
+        nm.cancel(Notifs.EVENING_ID); r.refresh()
+        assertNull(evening())
+        r.done(a)
+        app.prefs.eveningDay = 0; r.refresh()
+        assertNull("rien à faire, rien à dire", evening())
+    }
+
+    @Test fun sauvegarde_et_restauration() = runBlocking {
+        dao.insert(Task(title = "Dentiste \"14 h\"", day = today, minute = 840, important = true, since = 5, repeat = Repeat.Month, repeatDays = 31, secret = true, note = "ligne 1\nligne 2"))
+        dao.insert(Task(title = "Faite", day = today, since = 5, doneAt = 77, parent = 1))
+        db.goals().insert(Goal(title = "Lire", target = 0, weekday = 3)); db.goals().insert(listOf(Mark(goalId = 1, day = today, target = 2)))
+        val before = r.content()
+        val read = Backup.fromJson(Backup.toJson(before))
+        assertEquals(before.tasks, read.tasks); assertEquals(before.goals, read.goals)
+        assertEquals(before.marks, read.marks); assertEquals(before.settings, read.settings)
+
+        r.delete(dao.get(1)!!); r.save(Task(title = "Intruse", day = today, since = 0)); r.deleteGoal(1)
+        r.restoreAll(read)
+        val after = r.content()
+        assertEquals(before.tasks.map { it.copy(since = 0) }, after.tasks.map { it.copy(since = 0) })
+        assertEquals(before.goals.map { it.copy(notifiedDay = null) }, after.goals.map { it.copy(notifiedDay = null) }); assertEquals(before.marks, after.marks)
+        for (bad in listOf("", "{}", "{\"app\":\"autre\"}", Backup.toJson(before).dropLast(40))) assertTrue(runCatching { Backup.fromJson(bad) }.isFailure)
+    }
+
+    @Test fun fichier_de_sauvegarde() = runBlocking {
+        val file = java.io.File(app.cacheDir, "s.json").apply { writeText("x".repeat(100_000)) }
+        val uri = android.net.Uri.fromFile(file)
+        app.prefs.saveBackup(BackupInfo(uri.toString(), "s.json", today - 3))
+        assertTrue(app.prefs.backup.value!!.failing(java.time.LocalDate.ofEpochDay(today)))
+        assertTrue(Backup.now(app))
+        assertEquals(today, app.prefs.backup.value!!.day)
+        assertNotNull("l'ancien contenu est bien effacé", Backup.load(app, uri))
+        app.prefs.saveBackup(BackupInfo("file:///absent/s.json", "s.json", today - 3))
+        assertFalse(Backup.now(app))
+        assertEquals("un échec ne passe pas pour une réussite", today - 3, app.prefs.backup.value!!.day)
     }
 }

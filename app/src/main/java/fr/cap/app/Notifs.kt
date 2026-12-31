@@ -29,6 +29,8 @@ object Notifs {
     const val ALARM_ID = 2
     const val GOALS_ID = 3
     private const val BUNDLE_ID = 4
+    const val EVENING_ID = 5
+    private const val EVENING = "bilan"
     private const val BLUE = 0xFF8AB4FF.toInt()
     private const val GREEN = 0xFF5FD3B8.toInt()
     private const val RED = 0xFFFF7D8A.toInt()
@@ -39,6 +41,10 @@ object Notifs {
             NotificationChannel(REMIND, "Rappels", NotificationManager.IMPORTANCE_HIGH).apply {
                 enableVibration(true)
                 vibrationPattern = longArrayOf(0, 250, 150, 250)
+            },
+            NotificationChannel(EVENING, "Bilan du soir", NotificationManager.IMPORTANCE_HIGH).apply {
+                enableVibration(true)
+                vibrationPattern = longArrayOf(0, 250)
             },
             // Le son et la vibration viennent d'AlarmService, qui passe outre le mode silencieux.
             NotificationChannel(ALARM, "Alarmes importantes", NotificationManager.IMPORTANCE_HIGH).apply {
@@ -216,7 +222,7 @@ object Notifs {
     }
 
     /** Compteur permanent, silencieux. L'icône dans la barre du haut est le nombre lui-même. */
-    fun pin(context: Context, todo: List<Task>, done: Int, tomorrow: Int, s: Settings) {
+    fun pin(context: Context, todo: List<Task>, done: Int, tomorrow: Int, s: Settings, undo: Boolean) {
         val n = todo.size
         val b = NotificationCompat.Builder(context, PINNED)
             .setSmallIcon(icon(context))
@@ -235,6 +241,8 @@ object Notifs {
             // Android permet de la balayer : elle revient aussitôt (désactivable dans les réglages).
             .setDeleteIntent(action(context, ActionReceiver.WAKE, 0))
             .addAction(0, "Ajouter", openApp(context, add = true))
+        if (n > 0) b.addAction(0, "Tout à demain", action(context, ActionReceiver.ALL_TOMORROW, 0))
+        if (undo) b.addAction(0, "Annuler", action(context, ActionReceiver.UNDO, 0))
         if (n == 0) {
             if (tomorrow > 0) b.setContentText("Demain : $tomorrow")
         } else b.setContentText(todo.joinToString(", ") { it.shown(s) })
@@ -246,6 +254,33 @@ object Notifs {
         }
         if (done > 0) b.setSubText("$done sur ${n + done}").setProgress(n + done, done, false)
         post(context, null, PINNED_ID, b.build())
+    }
+
+    /** Bilan du soir : une seule sonnerie, puis la notification suit le nombre et disparaît quand il n'y a plus rien. */
+    fun evening(context: Context, todo: List<Task>, s: Settings, due: Boolean, today: Boolean, undo: Boolean) {
+        val nm = context.getSystemService(NotificationManager::class.java)
+        val old = nm.activeNotifications.find { it.id == EVENING_ID }?.notification
+        val n = todo.size
+        val b = NotificationCompat.Builder(context, EVENING)
+            .setSmallIcon(icon(context))
+            .setColor(BLUE)
+            .setContentIntent(openApp(context))
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setGroup(EVENING)
+            .setSilent(!due)
+        when {
+            undo -> b.setContentTitle("Tout est remis à demain").addAction(0, "Annuler", action(context, ActionReceiver.UNDO, 0)).setTimeoutAfter(600_000)
+            n == 0 || !today || (!due && old == null) -> return nm.cancel(EVENING_ID)
+            else -> {
+                val names = todo.joinToString(", ") { it.shown(s) }
+                b.setContentTitle(if (n == 1) "Il reste 1 chose à faire" else "Il reste $n choses à faire")
+                    .setContentText(names).setStyle(NotificationCompat.BigTextStyle().bigText(names))
+                    .addAction(0, "Tout à demain", action(context, ActionReceiver.ALL_TOMORROW, 0))
+            }
+        }
+        post(context, null, EVENING_ID, b.build())
     }
 
     fun unpin(context: Context) = NotificationManagerCompat.from(context).cancel(PINNED_ID)

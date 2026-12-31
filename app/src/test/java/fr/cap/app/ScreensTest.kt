@@ -10,6 +10,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -89,12 +90,13 @@ class ScreensTest {
         var saved: Task? = null
         show { EditForm(null, today, { saved = it }, {}, focus = false) }
         rule.onNodeWithContentDescription("Chose à faire").performTextInput("Rendre les clés à Sam ")
+        rule.onNodeWithContentDescription("Note").performTextInput("Sonner deux fois")
         rule.onNodeWithText("Demain").performClick()
         rule.onNodeWithText("Important").performClick()
         rule.onNodeWithText("Privé").performClick()
         shot("ajout")
         rule.onNodeWithText("Ajouter").performClick()
-        assertEquals(Task(title = "Rendre les clés à Sam", day = e + 1, important = true, since = 0, secret = true), saved)
+        assertEquals(Task(title = "Rendre les clés à Sam", day = e + 1, important = true, since = 0, secret = true, note = "Sonner deux fois"), saved)
     }
 
     @Test fun ajout_chaque_dimanche() {
@@ -143,7 +145,20 @@ class ScreensTest {
     }
 
     @Test fun modifier() { show { EditForm(tasks[5], today, {}, {}) }; shot("modifier") }
-    @Test fun reglages() { show { SettingsScreen(Settings(), {}, {}, {}, {}) }; shot("reglages") }
+    @Test fun reglages() { show { SettingsScreen(Settings(), {}, {}, {}, null, today, {}, {}) }; shot("reglages") }
+    @Test fun reglages_sauvegarde() {
+        show { SettingsScreen(Settings(), {}, {}, {}, BackupInfo("u", "cap-sauvegarde.json", e), today, { log += it.name }, {}) }
+        rule.onNodeWithText("Restaurer").performScrollTo().performClick()
+        shot("reglages_bas")
+        assertEquals(listOf("Restore"), log)
+    }
+    @Test fun note_seulement_ouverte() {
+        show { HomeScreen(listOf(tasks[1].copy(note = "06 12 34 56 78, demander Paul")), emptyList(), today, false, actions, {}, {}, {}, {}) }
+        rule.onNodeWithText("06 12 34 56 78, demander Paul").assertDoesNotExist()
+        rule.onNodeWithText(tasks[1].title).performClick()
+        rule.onNodeWithText("06 12 34 56 78, demander Paul").assertExists()
+        shot("note")
+    }
     @Test fun historique() { show { HistoryScreen(tasks + tasks[3].copy(id = 9, doneAt = doneAt - 86_400_000), today, {}, {}) }; shot("historique") }
     @Test fun bienvenue() {
         show { SetupScreen(listOf(Check("Notifications", "Pour afficher les rappels et le compteur du jour.", true) {}, Check("Batterie sans restriction", "Pour que Samsung ne mette pas Cap en veille.", false) {}, Check("Plein écran", "Pour l’alarme des choses importantes.", true) {}), true, {}, {}) }

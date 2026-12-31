@@ -20,10 +20,15 @@ data class Settings(
     val loudWhenSilent: Boolean = false,
     val hideAll: Boolean = false,
     val pinnedGoals: Boolean = true,
+    /** Heure du bilan du soir, ou NEVER. */
+    val eveningAt: Int = 21,
 )
 
 fun Long.toLocal(zone: ZoneId = ZoneId.systemDefault()): LocalDateTime = LocalDateTime.ofInstant(Instant.ofEpochMilli(this), zone)
 fun LocalDateTime.toMillis(zone: ZoneId = ZoneId.systemDefault()): Long = atZone(zone).toInstant().toEpochMilli()
+
+/** Pas de bilan du soir. */
+const val NEVER = -1
 
 /** Décide quand rappeler une tâche. Aucune dépendance à Android, pour rester facile à tester. */
 class Planner(private val s: Settings, private val zone: ZoneId = ZoneId.systemDefault()) {
@@ -61,6 +66,13 @@ class Planner(private val s: Settings, private val zone: ZoneId = ZoneId.systemD
         val at = settle(firstDate(Repeat.Week, dayBit(weekday), from).atTime(MORNING), false)
         // Raté pendant le silence du soir : tant pis pour cette semaine, on ne réveille personne.
         return if (!at.isAfter(now) && quietEnd(now) != null) settle(firstDate(Repeat.Week, dayBit(weekday), today.plusDays(1)).atTime(MORNING), false) else at
+    }
+
+    /** Prochain bilan du soir, même pendant le silence puisque l'heure est choisie. Raté de plus d'une heure, il attend demain. */
+    fun nextEvening(now: LocalDateTime, lastDay: Long): LocalDateTime? {
+        if (s.eveningAt == NEVER) return null
+        val at = now.toLocalDate().atTime(s.eveningAt, 0)
+        return if (lastDay == now.toLocalDate().toEpochDay() || now.isAfter(at.plusHours(1))) at.plusDays(1) else at
     }
 
     /** Prochain changement de l'objectif affiché : à chaque heure pile, sauf la nuit. */

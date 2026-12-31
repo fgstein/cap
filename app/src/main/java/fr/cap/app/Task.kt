@@ -39,6 +39,8 @@ data class Task(
     @ColumnInfo(defaultValue = "0") val secret: Boolean = false,
     /** Pour une occurrence faite : la tâche récurrente d'où elle vient. */
     val parent: Long? = null,
+    /** Mémo, visible seulement quand on ouvre la tâche. */
+    @ColumnInfo(defaultValue = "") val note: String = "",
 ) {
     val date: LocalDate get() = LocalDate.ofEpochDay(day)
     val time: LocalTime? get() = minute?.let { LocalTime.of(it / 60, it % 60) }
@@ -57,6 +59,10 @@ interface TaskDao {
     @Query("SELECT * FROM tasks WHERE doneAt >= :from ORDER BY doneAt")
     suspend fun doneSince(from: Long): List<Task>
 
+    @Query("SELECT * FROM tasks ORDER BY id") suspend fun all(): List<Task>
+    @Insert suspend fun insert(tasks: List<Task>)
+    @Query("DELETE FROM tasks") suspend fun clear()
+
     @Query("SELECT * FROM tasks WHERE id = :id")
     suspend fun get(id: Long): Task?
 
@@ -70,7 +76,7 @@ interface TaskDao {
     suspend fun delete(task: Task)
 }
 
-@Database(entities = [Task::class, Goal::class, Mark::class], version = 2, autoMigrations = [AutoMigration(1, 2)])
+@Database(entities = [Task::class, Goal::class, Mark::class], version = 3, autoMigrations = [AutoMigration(1, 2), AutoMigration(2, 3)])
 abstract class CapDb : RoomDatabase() {
     abstract fun tasks(): TaskDao
     abstract fun goals(): GoalDao

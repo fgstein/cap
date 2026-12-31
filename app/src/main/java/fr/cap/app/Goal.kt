@@ -44,6 +44,9 @@ interface GoalDao {
     @Query("SELECT * FROM goals WHERE id = :id") suspend fun get(id: Long): Goal?
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insert(goal: Goal): Long
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insert(marks: List<Mark>)
+    @Insert suspend fun insertGoals(goals: List<Goal>)
+    @Query("DELETE FROM goals") suspend fun clear()
+    @Query("DELETE FROM marks") suspend fun clearMarks()
     @Query("DELETE FROM goals WHERE id = :id") suspend fun delete(id: Long)
     @Query("DELETE FROM marks WHERE goalId = :id") suspend fun deleteMarks(id: Long)
     @Query("DELETE FROM marks WHERE id = (SELECT MAX(id) FROM marks WHERE goalId = :goal AND day >= :from)")

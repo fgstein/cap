@@ -80,6 +80,15 @@ class GoalsTest {
         assertEquals("pas la nuit", wed.plusDays(1).atTime(8, 0), p.nextTurn(wed.atTime(20, 30)))
     }
 
+    @Test fun `bilan du soir`() {
+        val p = Planner(Settings(), ZoneId.of("Europe/Paris")); val day = wed.toEpochDay()
+        assertEquals("malgre le silence de 21 h", wed.atTime(21, 0), p.nextEvening(wed.atTime(15, 0), 0))
+        assertEquals(wed.atTime(21, 0), p.nextEvening(wed.atTime(21, 40), day - 1))
+        assertEquals("une fois par jour", wed.plusDays(1).atTime(21, 0), p.nextEvening(wed.atTime(21, 40), day))
+        assertEquals("rate", wed.plusDays(1).atTime(21, 0), p.nextEvening(wed.atTime(22, 30), day - 1))
+        assertNull(Planner(Settings(eveningAt = NEVER)).nextEvening(wed.atTime(15, 0), 0))
+    }
+
     @Test fun masque() {
         assertEquals("App… plo…", mask("Appeler le plombier"))
         assertEquals("Ren… ass… au…", mask("Renouveler l’assurance auto"))

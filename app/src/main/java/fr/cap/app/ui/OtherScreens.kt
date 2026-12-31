@@ -40,6 +40,8 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import fr.cap.app.BackupInfo
+import fr.cap.app.NEVER
 import fr.cap.app.Settings
 import fr.cap.app.Task
 import fr.cap.app.cap1
@@ -58,12 +60,14 @@ private fun Page(title: String, onBack: (() -> Unit)?, content: @Composable Colu
 }
 
 @Composable
-fun SettingsScreen(s: Settings, onChange: (Settings) -> Unit, onSetup: () -> Unit, onTile: () -> Unit, onBack: () -> Unit) = Page("Réglages", onBack) {
+fun SettingsScreen(s: Settings, onChange: (Settings) -> Unit, onSetup: () -> Unit, onTile: () -> Unit, backup: BackupInfo?, today: LocalDate, onBackup: (BackupAction) -> Unit, onBack: () -> Unit) = Page("Réglages", onBack) {
     Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(24.dp)) {
         Title("Me relancer toutes les")
         Choice("Dans la journée", s.everyDay, EVERY, ::every, 132) { onChange(s.copy(everyDay = it)) }
         Choice("À heure fixe", s.everyTimed, EVERY, ::every, 132) { onChange(s.copy(everyTimed = it)) }
         Choice("Important", s.everyImportant, EVERY, ::every, 132) { onChange(s.copy(everyImportant = it)) }
+        Choice("Bilan du soir", s.eveningAt, listOf(NEVER) + (17..23), { if (it == NEVER) "Jamais" else "$it h" }, 132) { onChange(s.copy(eveningAt = it)) }
+        Text("Le nombre de choses qui restent, et un bouton pour tout remettre à demain.", style = text(13, 500, Muted))
         Spacer(Modifier.height(24.dp))
         Title("Me laisser dormir")
         Range("Semaine", s.quietFrom, s.quietTo) { a, b -> onChange(s.copy(quietFrom = a, quietTo = b)) }
@@ -86,6 +90,19 @@ fun SettingsScreen(s: Settings, onChange: (Settings) -> Unit, onSetup: () -> Uni
         Toggle("Alarme sonore même en silencieux", s.loudWhenSilent) { onChange(s.copy(loudWhenSilent = it)) }
         Text("Sans cette option, l’alarme vibre mais ne sonne pas en silencieux.", style = text(13, 500, Muted))
         Spacer(Modifier.height(24.dp))
+        Title("Sauvegarde")
+        when {
+            backup == null -> Text("Choisis un fichier : Cap y copiera tout, chaque jour.", style = text(13, 500, Muted))
+            backup.failing(today) -> Text("« ${backup.name} » ne marche plus. Dernière copie : ${LocalDate.ofEpochDay(backup.day).label(today)}. Choisis un autre fichier.", style = text(13, 600, Red))
+            else -> Text("Chaque jour dans « ${backup.name} ». Dernière copie : ${LocalDate.ofEpochDay(backup.day).label(today)}.", style = text(13, 500, Muted))
+        }
+        Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (backup != null) CapButton("Sauvegarder") { onBackup(BackupAction.Now) }
+            CapButton(if (backup == null) "Choisir un fichier" else "Changer", look = if (backup == null) Look.Main else Look.Plain) { onBackup(BackupAction.Choose) }
+            CapButton("Restaurer") { onBackup(BackupAction.Restore) }
+        }
+        Text("Tout y est écrit en clair, même ce qui est privé.", style = text(13, 500, Muted), modifier = Modifier.padding(top = 8.dp))
+        Spacer(Modifier.height(24.dp))
         Column(Modifier.fillMaxWidth().clip(Corner).background(Panel).border(1.dp, Line, Corner).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Fiabilité sur Samsung", style = text(16, 800, Ink))
             Text("Vérifie que ton téléphone laisse passer tous les rappels, et essaie l’alarme.", style = text(13, 500, Ink))
@@ -93,6 +110,8 @@ fun SettingsScreen(s: Settings, onChange: (Settings) -> Unit, onSetup: () -> Uni
         }
     }
 }
+
+enum class BackupAction { Now, Choose, Restore }
 
 private val EVERY = listOf(15, 30, 60, 120)
 private fun every(m: Int) = when (m) { 60 -> "1 heure"; 120 -> "2 heures"; else -> "$m min" }

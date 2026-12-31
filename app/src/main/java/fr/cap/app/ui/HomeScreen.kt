@@ -58,7 +58,7 @@ interface TaskActions {
 }
 
 @Composable
-fun HomeScreen(tasks: List<Task>, goals: List<GoalState>, today: LocalDate, needsSetup: Boolean, actions: TaskActions, onAdd: () -> Unit, onSettings: () -> Unit, onHistory: () -> Unit, onSetup: () -> Unit) {
+fun HomeScreen(tasks: List<Task>, goals: List<GoalState>, today: LocalDate, needsSetup: Boolean, actions: TaskActions, onAdd: () -> Unit, onSettings: () -> Unit, onHistory: () -> Unit, onSetup: () -> Unit, backupFailing: Boolean = false) {
     val open = tasks.filter { it.doneAt == null }
     val late = open.filter { it.date < today }
     val now = open.filter { it.date == today }
@@ -85,15 +85,8 @@ fun HomeScreen(tasks: List<Task>, goals: List<GoalState>, today: LocalDate, need
             }
             HorizontalDivider(color = Line)
             LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(start = 12.dp, end = 20.dp, bottom = 112.dp)) {
-                if (needsSetup) item(key = "setup") {
-                    Column(
-                        Modifier.padding(start = 12.dp, top = 16.dp).fillMaxWidth().clip(Corner).background(Panel).border(1.dp, Red, Corner).padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Text("Ton téléphone peut encore bloquer des rappels", style = text(15, 700, Ink))
-                        CapButton("Régler ça", look = Look.Main, onClick = onSetup)
-                    }
-                }
+                if (needsSetup) item(key = "setup") { Warning("Ton téléphone peut encore bloquer des rappels", "Régler ça", onSetup) }
+                if (backupFailing) item(key = "sauvegarde") { Warning("La sauvegarde ne marche plus", "Voir", onSettings) }
                 section("En retard", Red, late, today, expanded, { expanded = it }, actions)
                 section("Aujourd’hui", Ink, now, today, expanded, { expanded = it }, actions)
                 section("Plus tard", Ink, later, today, expanded, { expanded = it }, actions)
@@ -163,6 +156,7 @@ private fun TaskRow(t: Task, today: LocalDate, open: Boolean, onExpand: () -> Un
                 Text(if (done) "Fait à ${t.doneAt!!.toLocal().toLocalTime().label()}" else subLabel(t, today), style = text(13, 500, if (hot) Red else Muted))
             }
         }
+        if (open && t.note.isNotEmpty()) Text(t.note, style = text(14, 500, Ink), modifier = Modifier.padding(start = 50.dp, end = 8.dp, bottom = 10.dp))
         if (open) Row(Modifier.padding(start = 50.dp, bottom = 10.dp, top = 2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             CapButton("Demain") { actions.tomorrow(t) }
             CapButton(if (t.important) "Normal" else "Important", look = if (t.important) Look.Plain else Look.Danger) { actions.flag(t) }
@@ -177,6 +171,15 @@ private fun TaskRow(t: Task, today: LocalDate, open: Boolean, onExpand: () -> Un
         }
         HorizontalDivider(color = Hair)
     }
+}
+
+@Composable
+private fun Warning(message: String, label: String, onClick: () -> Unit) = Column(
+    Modifier.padding(start = 12.dp, top = 16.dp).fillMaxWidth().clip(Corner).background(Panel).border(1.dp, Red, Corner).padding(16.dp),
+    verticalArrangement = Arrangement.spacedBy(10.dp),
+) {
+    Text(message, style = text(15, 700, Ink))
+    CapButton(label, look = Look.Main, onClick = onClick)
 }
 
 @Composable

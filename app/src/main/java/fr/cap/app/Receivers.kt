@@ -23,6 +23,8 @@ class ActionReceiver : BroadcastReceiver() {
         work(context) {
             when (intent.action) {
                 MARK -> it.mark(goal)
+                ALL_TOMORROW -> it.allTomorrow()
+                UNDO -> it.undoTomorrow()
                 DONE -> it.done(id)
                 SNOOZE -> it.snooze(id)
                 TOMORROW -> it.tomorrow(id)
@@ -40,6 +42,8 @@ class ActionReceiver : BroadcastReceiver() {
         const val TOMORROW = "fr.cap.app.TOMORROW"
         const val TOGGLE = "fr.cap.app.TOGGLE"
         const val MARK = "fr.cap.app.MARK"
+        const val ALL_TOMORROW = "fr.cap.app.ALL_TOMORROW"
+        const val UNDO = "fr.cap.app.UNDO"
         const val ID = "id"
         const val GOAL = "goal"
         const val TEST_ID = -1L

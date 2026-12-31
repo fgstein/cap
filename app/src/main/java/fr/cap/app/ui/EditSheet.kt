@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -74,6 +75,7 @@ fun EditSheet(task: Task?, today: LocalDate, onDismiss: () -> Unit, onSave: (Tas
 @Composable
 fun EditForm(task: Task?, today: LocalDate, onSave: (Task) -> Unit, onDelete: (Task) -> Unit, focus: Boolean = true) {
     var title by rememberSaveable { mutableStateOf(task?.title ?: "") }
+    var note by rememberSaveable { mutableStateOf(task?.note ?: "") }
     var day by rememberSaveable { mutableStateOf(task?.day ?: today.toEpochDay()) }
     var minute by rememberSaveable { mutableStateOf(task?.minute) }
     var important by rememberSaveable { mutableStateOf(task?.important ?: false) }
@@ -98,7 +100,7 @@ fun EditForm(task: Task?, today: LocalDate, onSave: (Task) -> Unit, onDelete: (T
         // Chaque semaine : la date découle des jours choisis. Une occurrence en retard le reste.
         val due = if (repeat == Repeat.Week && !sameRule) firstDate(repeat, days, today).toEpochDay() else day
         // Choisir une nouvelle date remet le compteur de reports à zéro.
-        onSave(base.copy(title = title.trim(), day = due, minute = minute, important = important, secret = secret, repeat = repeat, repeatDays = days, postponed = if (task?.day == due) task.postponed else 0))
+        onSave(base.copy(title = title.trim(), note = note.trim(), day = due, minute = minute, important = important, secret = secret, repeat = repeat, repeatDays = days, postponed = if (task?.day == due) task.postponed else 0))
     }
 
     Column(
@@ -107,6 +109,7 @@ fun EditForm(task: Task?, today: LocalDate, onSave: (Task) -> Unit, onDelete: (T
     ) {
         Text(if (task == null) "À ne pas oublier" else "Modifier", style = text(18, 800, Ink))
         TitleField(title, { title = it }, "Appeler, acheter, envoyer…", "Chose à faire", requester, ::save)
+        NoteField(note) { note = it }
         if (repeat != Repeat.Week) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             val tomorrow = today.plusDays(1)
             val other = date != today && date != tomorrow
@@ -239,6 +242,19 @@ fun GoalForm(goal: Goal?, onSave: (Goal) -> Unit, onDelete: (Goal) -> Unit, focu
     }
     if (focus && goal == null) LaunchedEffect(Unit) { requester.requestFocus() }
 }
+
+@Composable
+private fun NoteField(value: String, onChange: (String) -> Unit) = BasicTextField(
+    value, onChange, maxLines = 6, textStyle = text(14, 500, Ink), cursorBrush = SolidColor(Blue),
+    modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Note" },
+    keyboardOptions = KeyboardOptions(KeyboardCapitalization.Sentences),
+    decorationBox = { field ->
+        Box(Modifier.heightIn(min = 44.dp).clip(Corner).background(Panel).border(1.dp, Line, Corner).padding(horizontal = 14.dp, vertical = 12.dp), contentAlignment = Alignment.CenterStart) {
+            if (value.isEmpty()) Text("Note, si besoin", style = text(14, 500, Muted))
+            field()
+        }
+    },
+)
 
 @Composable
 private fun TitleField(value: String, onChange: (String) -> Unit, hint: String, label: String, requester: FocusRequester, onDone: () -> Unit) = BasicTextField(
