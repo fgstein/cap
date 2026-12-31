@@ -2,7 +2,8 @@ package fr.cap.app.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -48,9 +49,14 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import fr.cap.app.Goal
+import fr.cap.app.Repeat
 import fr.cap.app.Task
+import fr.cap.app.dayBit
+import fr.cap.app.firstDate
+import fr.cap.app.mask
+import fr.cap.app.weekdayName
 import fr.cap.app.label
 import java.time.LocalDate
 import java.time.LocalTime
@@ -71,6 +77,9 @@ fun EditForm(task: Task?, today: LocalDate, onSave: (Task) -> Unit, onDelete: (T
     var day by rememberSaveable { mutableStateOf(task?.day ?: today.toEpochDay()) }
     var minute by rememberSaveable { mutableStateOf(task?.minute) }
     var important by rememberSaveable { mutableStateOf(task?.important ?: false) }
+    var secret by rememberSaveable { mutableStateOf(task?.secret ?: false) }
+    var repeat by rememberSaveable { mutableStateOf(task?.repeat ?: Repeat.None) }
+    var weekdays by rememberSaveable { mutableStateOf(if (task?.repeat == Repeat.Week) task.repeatDays else 0) }
     var pickDay by rememberSaveable { mutableStateOf(false) }
     var pickTime by rememberSaveable { mutableStateOf(false) }
     val requester = remember { FocusRequester() }
@@ -79,8 +88,17 @@ fun EditForm(task: Task?, today: LocalDate, onSave: (Task) -> Unit, onDelete: (T
     fun save() {
         if (title.isBlank()) return
         val base = task ?: Task(title = "", day = day, since = 0)
+        val days = when (repeat) {
+            Repeat.Week -> weekdays
+            // Reporter ou modifier une occurrence ne change pas le jour du mois choisi au départ.
+            Repeat.Month -> if (task?.repeat == Repeat.Month && task.day == day) task.repeatDays else date.dayOfMonth
+            else -> 0
+        }
+        val sameRule = task != null && task.repeat == repeat && task.repeatDays == days
+        // Chaque semaine : la date découle des jours choisis. Une occurrence en retard le reste.
+        val due = if (repeat == Repeat.Week && !sameRule) firstDate(repeat, days, today).toEpochDay() else day
         // Choisir une nouvelle date remet le compteur de reports à zéro.
-        onSave(base.copy(title = title.trim(), day = day, minute = minute, important = important, postponed = if (task?.day == day) task.postponed else 0))
+        onSave(base.copy(title = title.trim(), day = due, minute = minute, important = important, secret = secret, repeat = repeat, repeatDays = days, postponed = if (task?.day == due) task.postponed else 0))
     }
 
     Column(
@@ -88,40 +106,37 @@ fun EditForm(task: Task?, today: LocalDate, onSave: (Task) -> Unit, onDelete: (T
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Text(if (task == null) "À ne pas oublier" else "Modifier", style = text(18, 800, Ink))
-        BasicTextField(
-            title, { title = it }, singleLine = true, textStyle = text(16, 600, Ink), cursorBrush = SolidColor(Blue),
-            modifier = Modifier.fillMaxWidth().focusRequester(requester).semantics { contentDescription = "Chose à faire" },
-            keyboardOptions = KeyboardOptions(KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
-            keyboardActions = KeyboardActions(onDone = { save() }),
-            decorationBox = { field ->
-                Box(Modifier.height(52.dp).clip(Corner).background(Panel).border(1.dp, Blue, Corner).padding(horizontal = 14.dp), contentAlignment = Alignment.CenterStart) {
-                    if (title.isEmpty()) Text("Appeler, acheter, envoyer…", style = text(16, 500, Muted))
-                    field()
-                }
-            },
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        TitleField(title, { title = it }, "Appeler, acheter, envoyer…", "Chose à faire", requester, ::save)
+        if (repeat != Repeat.Week) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             val tomorrow = today.plusDays(1)
             val other = date != today && date != tomorrow
             CapButton("Aujourd’hui", look = if (date == today) Look.Main else Look.Plain) { day = today.toEpochDay() }
             CapButton("Demain", look = if (date == tomorrow) Look.Main else Look.Plain) { day = tomorrow.toEpochDay() }
             CapButton(if (other) date.format(SHORT) else "Autre jour", look = if (other) Look.Main else Look.Plain) { pickDay = true }
         }
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Répéter", style = text(14, 500, Ink))
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf(Repeat.None to "Jamais", Repeat.Day to "Jour", Repeat.Week to "Semaine", Repeat.Month to "Mois").forEach { (r, label) ->
+                    CapButton(label, look = if (repeat == r) Look.Main else Look.Plain) {
+                        repeat = r
+                        if (r == Repeat.Week && weekdays == 0) weekdays = dayBit(date.dayOfWeek.value)
+                    }
+                }
+            }
+            if (repeat == Repeat.Week) DayPicker({ weekdays and dayBit(it) != 0 }) {
+                val next = weekdays xor dayBit(it)
+                // Il faut toujours au moins un jour.
+                if (next != 0) weekdays = next
+            }
+        }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Heure, si besoin", style = text(14, 500, Ink), modifier = Modifier.weight(1f))
             if (minute != null) CapButton("Retirer") { minute = null }
             CapButton(minute?.let { LocalTime.of(it / 60, it % 60).label() } ?: "Aucune", look = if (minute != null) Look.Main else Look.Plain) { pickTime = true }
         }
-        Row(
-            Modifier.fillMaxWidth().clip(Corner).clickable(role = Role.Switch) { important = !important },
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text("Important", style = text(15, 700, Ink))
-                Text("Alarme plein écran avec vibration", style = text(13, 500, Muted), overflow = TextOverflow.Ellipsis)
-            }
-            CapSwitch(important, Red)
-        }
+        SwitchRow("Important", "Alarme plein écran avec vibration", important, Red) { important = it }
+        SwitchRow("Privé", privateHint(title), secret) { secret = it }
         CapButton(if (task == null) "Ajouter" else "Enregistrer", Modifier.fillMaxWidth().height(52.dp), Look.Main, 16, title.isNotBlank()) { save() }
         if (task != null) CapButton("Supprimer", Modifier.fillMaxWidth(), Look.Danger, 14) { onDelete(task) }
     }
@@ -154,6 +169,89 @@ fun EditForm(task: Task?, today: LocalDate, onSave: (Task) -> Unit, onDelete: (T
         )
     }
 }
+
+private fun privateHint(title: String) = if (title.isBlank()) "Masqué dans les notifs et le widget" else "Hors de l’appli : « ${mask(title)} »"
+
+@Composable
+private fun SwitchRow(title: String, sub: String, on: Boolean, color: androidx.compose.ui.graphics.Color = Blue, onChange: (Boolean) -> Unit) = Row(
+    Modifier.fillMaxWidth().clip(Corner).toggleable(on, role = Role.Switch, onValueChange = onChange),
+    verticalAlignment = Alignment.CenterVertically,
+) {
+    Column(Modifier.weight(1f).padding(end = 12.dp)) {
+        Text(title, style = text(15, 700, Ink))
+        Text(sub, style = text(13, 500, Muted))
+    }
+    CapSwitch(on, color)
+}
+
+@Composable
+private fun DayPicker(on: (Int) -> Boolean, onPick: (Int) -> Unit) = Cells((1..7).map { it to weekdayName(it).take(1).uppercase() }, { weekdayName(it) }, on, onPick)
+
+/** Sept cases côte à côte : les jours de la semaine, ou un nombre de fois. */
+@Composable
+private fun Cells(cells: List<Pair<Int, String>>, describe: (Int) -> String, on: (Int) -> Boolean, onPick: (Int) -> Unit) =
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        cells.forEach { (value, label) ->
+            val sel = on(value)
+            Box(
+                Modifier.weight(1f).height(44.dp).clip(Corner).background(if (sel) Blue else Panel).border(1.dp, if (sel) Blue else Line, Corner)
+                    .selectable(sel, role = Role.Button) { onPick(value) }.semantics { contentDescription = describe(value) },
+                contentAlignment = Alignment.Center,
+            ) { Text(label, style = text(14, 700, if (sel) Ground else Ink)) }
+        }
+    }
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun GoalSheet(goal: Goal?, onDismiss: () -> Unit, onSave: (Goal) -> Unit, onDelete: (Goal) -> Unit) = ModalBottomSheet(
+    onDismissRequest = onDismiss,
+    sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    containerColor = Ground,
+    dragHandle = null,
+) { GoalForm(goal, onSave, onDelete) }
+
+@Composable
+fun GoalForm(goal: Goal?, onSave: (Goal) -> Unit, onDelete: (Goal) -> Unit, focus: Boolean = true) {
+    var title by rememberSaveable { mutableStateOf(goal?.title ?: "") }
+    var target by rememberSaveable { mutableStateOf(goal?.target ?: 1) }
+    var weekday by rememberSaveable { mutableStateOf(goal?.weekday) }
+    var secret by rememberSaveable { mutableStateOf(goal?.secret ?: false) }
+    val requester = remember { FocusRequester() }
+    fun save() {
+        if (title.isBlank()) return
+        val base = goal ?: Goal(title = "")
+        onSave(base.copy(title = title.trim(), target = target, weekday = weekday, secret = secret, notifiedDay = if (goal?.weekday == weekday) goal?.notifiedDay else null))
+    }
+    Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Text(if (goal == null) "Nouvel objectif" else "Modifier l’objectif", style = text(18, 800, Ink))
+        TitleField(title, { title = it }, "Sport, lire, bien dormir…", "Objectif", requester, ::save)
+        Text("Combien de fois par semaine", style = text(14, 500, Ink))
+        Cells((1..7).map { it to "$it" }, { "$it fois par semaine" }, { it == target }) { target = it }
+        Column {
+            Text("Me le rappeler un jour précis", style = text(14, 500, Ink))
+            Text(weekday?.let { "Une seule notif, le ${weekdayName(it)} matin" } ?: "Facultatif. Sans jour, l’objectif reste affiché dans le widget.", style = text(13, 500, Muted))
+        }
+        DayPicker({ it == weekday }) { weekday = if (weekday == it) null else it }
+        SwitchRow("Privé", privateHint(title), secret) { secret = it }
+        CapButton(if (goal == null) "Ajouter" else "Enregistrer", Modifier.fillMaxWidth().height(52.dp), Look.Main, 16, title.isNotBlank()) { save() }
+        if (goal != null) CapButton("Supprimer", Modifier.fillMaxWidth(), Look.Danger, 14) { onDelete(goal) }
+    }
+    if (focus && goal == null) LaunchedEffect(Unit) { requester.requestFocus() }
+}
+
+@Composable
+private fun TitleField(value: String, onChange: (String) -> Unit, hint: String, label: String, requester: FocusRequester, onDone: () -> Unit) = BasicTextField(
+    value, onChange, singleLine = true, textStyle = text(16, 600, Ink), cursorBrush = SolidColor(Blue),
+    modifier = Modifier.fillMaxWidth().focusRequester(requester).semantics { contentDescription = label },
+    keyboardOptions = KeyboardOptions(KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
+    keyboardActions = KeyboardActions(onDone = { onDone() }),
+    decorationBox = { field ->
+        Box(Modifier.height(52.dp).clip(Corner).background(Panel).border(1.dp, Blue, Corner).padding(horizontal = 14.dp), contentAlignment = Alignment.CenterStart) {
+            if (value.isEmpty()) Text(hint, style = text(16, 500, Muted))
+            field()
+        }
+    },
+)
 
 private val SHORT = java.time.format.DateTimeFormatter.ofPattern("EEE d MMM", java.util.Locale.FRENCH)
 private const val DAY_MS = 86_400_000L

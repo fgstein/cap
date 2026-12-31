@@ -19,12 +19,14 @@ class ActionReceiver : BroadcastReceiver() {
         val id = intent.getLongExtra(ID, 0)
         if (intent.action == TEST) return AlarmService.ring(context, listOf(testTask()))
         if (id == TEST_ID) return AlarmService.stop(context)
+        val goal = intent.getLongExtra(GOAL, 0)
         work(context) {
             when (intent.action) {
+                MARK -> it.mark(goal)
                 DONE -> it.done(id)
                 SNOOZE -> it.snooze(id)
                 TOMORROW -> it.tomorrow(id)
-                TOGGLE -> it.toggle(id)
+                TOGGLE -> if (goal != 0L) it.toggleGoal(goal) else it.toggle(id)
                 else -> it.refresh()
             }
         }
@@ -37,7 +39,9 @@ class ActionReceiver : BroadcastReceiver() {
         const val SNOOZE = "fr.cap.app.SNOOZE"
         const val TOMORROW = "fr.cap.app.TOMORROW"
         const val TOGGLE = "fr.cap.app.TOGGLE"
+        const val MARK = "fr.cap.app.MARK"
         const val ID = "id"
+        const val GOAL = "goal"
         const val TEST_ID = -1L
 
         private fun testTask() = Task(id = TEST_ID, title = "Essai de l’alarme", day = 0, important = true, since = 0)

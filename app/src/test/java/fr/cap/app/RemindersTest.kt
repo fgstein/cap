@@ -27,7 +27,7 @@ class RemindersTest {
     private val app = ApplicationProvider.getApplicationContext<CapApp>()
     private val db = Room.inMemoryDatabaseBuilder(app, CapDb::class.java).allowMainThreadQueries().build()
     private val dao = db.tasks()
-    private val r = Reminders(app, dao, app.prefs)
+    private val r = Reminders(app, dao, db.goals(), app.prefs)
     private val nm = app.getSystemService(NotificationManager::class.java)
     private val today = System.currentTimeMillis().toLocal().toLocalDate().toEpochDay()
 
@@ -103,5 +103,64 @@ class RemindersTest {
         app.prefs.save(app.prefs.settings.value.copy(pinned = false)); r.refresh()
         assertNull(pinned())
         assertFalse(app.prefs.settings.value.pinned)
+    }
+
+    private fun title(tag: String, id: Long) = shadowOf(nm).getNotification(tag, id.toInt())?.extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString()
+
+    @Test fun recurrente_avance_sans_doublon() = runBlocking {
+        val id = dao.insert(Task(title = "Courses", day = today - 15, since = 0, repeat = Repeat.Day, postponed = 2))
+        r.done(id)
+        val open = dao.open().single()
+        assertEquals(id, open.id); assertEquals(today + 1, open.day); assertEquals(0, open.postponed)
+        val copy = dao.doneSince(0).single()
+        assertEquals(Repeat.None, copy.repeat); assertEquals(id, copy.parent)
+        // Annuler ramène la même tâche, sans en créer une deuxième.
+        r.undo(copy.id)
+        assertEquals(today - 15, dao.open().single().day)
+        assertTrue(dao.doneSince(0).isEmpty())
+    }
+
+    @Test fun prive_masque_les_notifications() = runBlocking {
+        val now = System.currentTimeMillis()
+        val a = dao.insert(Task(title = "Appeler le plombier", day = today, since = 0, snoozedUntil = now - 1000, secret = true))
+        val b = due("Acheter des piles")
+        r.refresh()
+        assertEquals("App… plo…", title("tache", a)); assertEquals("Acheter des piles", title("tache", b))
+        val text = shadowOf(nm).getNotification(1).extras.toString()
+        assertFalse(text.contains("plombier"))
+        app.prefs.save(app.prefs.settings.value.copy(hideAll = true)); r.refresh()
+        assertEquals("Ach… pi…", title("tache", b))
+    }
+
+    @Test fun objectif_un_seul_rappel_puis_fait() = runBlocking {
+        val now = System.currentTimeMillis().toLocal()
+        val id = db.goals().insert(Goal(title = "Sport", target = 1, weekday = now.dayOfWeek.value))
+        r.refresh()
+        if (now.hour >= 9) {
+            assertEquals("Sport", title("objectif", id))
+            assertEquals(today, db.goals().get(id)!!.notifiedDay)
+        }
+        r.mark(id)
+        assertNull(title("objectif", id))
+        r.unmark(id); r.refresh()
+        assertNull(title("objectif", id))
+        assertTrue(db.goals().marks().isEmpty())
+        val marks = run { r.mark(id); r.deleteGoal(id) }
+        assertEquals(1, marks.size); assertTrue(db.goals().all().isEmpty() && db.goals().marks().isEmpty())
+    }
+
+    /** Une base créée par la version 1.0 doit s'ouvrir avec toutes ses tâches. */
+    @Test fun mise_a_jour_garde_les_taches() = runBlocking {
+        val name = "ancienne.db"
+        app.getDatabasePath(name).apply { parentFile!!.mkdirs(); delete() }
+        android.database.sqlite.SQLiteDatabase.openOrCreateDatabase(app.getDatabasePath(name), null).use {
+            it.execSQL("CREATE TABLE tasks (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, title TEXT NOT NULL, day INTEGER NOT NULL, minute INTEGER, important INTEGER NOT NULL, doneAt INTEGER, since INTEGER NOT NULL, snoozedUntil INTEGER, postponed INTEGER NOT NULL)")
+            it.execSQL("INSERT INTO tasks VALUES (5, 'Dentiste', 20000, 840, 1, NULL, 7, NULL, 2)")
+            it.version = 1
+        }
+        val old = Room.databaseBuilder(app, CapDb::class.java, name).build()
+        assertEquals(Task(5, "Dentiste", 20000, 840, true, null, 7, null, 2), old.tasks().open().single())
+        assertTrue(old.goals().all().isEmpty())
+        old.close()
     }
 }

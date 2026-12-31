@@ -1,6 +1,8 @@
 package fr.cap.app
 
 import android.content.Context
+import androidx.room.AutoMigration
+import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Delete
@@ -30,10 +32,19 @@ data class Task(
     val since: Long,
     val snoozedUntil: Long? = null,
     val postponed: Int = 0,
+    @ColumnInfo(defaultValue = "None") val repeat: Repeat = Repeat.None,
+    /** Chaque semaine : un bit par jour, lundi = 1. Chaque mois : le jour du mois. */
+    @ColumnInfo(defaultValue = "0") val repeatDays: Int = 0,
+    /** Privé : seul le début des mots s'affiche hors de l'appli. */
+    @ColumnInfo(defaultValue = "0") val secret: Boolean = false,
+    /** Pour une occurrence faite : la tâche récurrente d'où elle vient. */
+    val parent: Long? = null,
 ) {
     val date: LocalDate get() = LocalDate.ofEpochDay(day)
     val time: LocalTime? get() = minute?.let { LocalTime.of(it / 60, it % 60) }
 }
+
+enum class Repeat { None, Day, Week, Month }
 
 @Dao
 interface TaskDao {
@@ -59,9 +70,10 @@ interface TaskDao {
     suspend fun delete(task: Task)
 }
 
-@Database(entities = [Task::class], version = 1)
+@Database(entities = [Task::class, Goal::class, Mark::class], version = 2, autoMigrations = [AutoMigration(1, 2)])
 abstract class CapDb : RoomDatabase() {
     abstract fun tasks(): TaskDao
+    abstract fun goals(): GoalDao
 
     companion object {
         fun open(context: Context) = Room.databaseBuilder(context, CapDb::class.java, "cap.db").build()

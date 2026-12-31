@@ -32,7 +32,7 @@ class AlarmActivity : ComponentActivity() {
             val t = ringing.firstOrNull()
             CapTheme {
                 if (t != null) AlarmScreen(
-                    t.title, time.label(), footer(t),
+                    t.shown(cap.prefs.settings.value), time.label(), footer(t),
                     onDone = { answer(t) { it.done(t.id) } },
                     onSnooze = { answer(t) { it.snooze(t.id) } },
                     onTomorrow = { answer(t) { it.tomorrow(t.id) } },

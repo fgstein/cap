@@ -19,16 +19,19 @@ class CapWidget : AppWidgetProvider() {
         private const val BLUE = 0xFF98A5BD.toInt()
         private const val RED = 0xFFFF7D8A.toInt()
 
-        fun update(context: Context, todo: List<Task>, done: List<Task>, today: LocalDate) {
+        fun update(context: Context, todo: List<Task>, done: List<Task>, goals: List<GoalState>, today: LocalDate, s: Settings) {
             val manager = AppWidgetManager.getInstance(context) ?: return
             val widget = ComponentName(context, CapWidget::class.java)
             if (manager.getAppWidgetIds(widget).isEmpty()) return
-            manager.updateAppWidget(widget, build(context, todo, done, today))
+            manager.updateAppWidget(widget, build(context, todo, done, goals, today, s))
         }
 
-        fun build(context: Context, todo: List<Task>, done: List<Task>, today: LocalDate): RemoteViews {
+        fun build(context: Context, todo: List<Task>, done: List<Task>, goals: List<GoalState>, today: LocalDate, s: Settings): RemoteViews {
             val items = RemoteViews.RemoteCollectionItems.Builder().setHasStableIds(true).setViewTypeCount(1)
-            (todo + done).forEach { items.addItem(it.id, row(context, it, today)) }
+            todo.forEach { items.addItem(it.id, row(context, it, today, s)) }
+            // Identifiants négatifs, pour ne pas se confondre avec ceux des tâches.
+            goals.forEach { items.addItem(-it.goal.id, goalRow(context, it, s)) }
+            done.forEach { items.addItem(it.id, row(context, it, today, s)) }
             // Modifiable, car chaque ligne y ajoute l'identifiant de sa tâche.
             val template = PendingIntent.getBroadcast(
                 context, 3, Intent(context, ActionReceiver::class.java).setAction(ActionReceiver.TOGGLE),
@@ -44,22 +47,36 @@ class CapWidget : AppWidgetProvider() {
                 setOnClickPendingIntent(R.id.add, Notifs.openApp(context, add = true))
                 setRemoteAdapter(R.id.list, items.build())
                 setPendingIntentTemplate(R.id.list, template)
-                setViewVisibility(R.id.empty, if (todo.isEmpty() && done.isEmpty()) View.VISIBLE else View.GONE)
+                setViewVisibility(R.id.empty, if (todo.isEmpty() && done.isEmpty() && goals.isEmpty()) View.VISIBLE else View.GONE)
             }
         }
 
-        private fun row(context: Context, t: Task, today: LocalDate) = RemoteViews(context.packageName, R.layout.widget_row).apply {
+        private fun goalRow(context: Context, g: GoalState, s: Settings) = RemoteViews(context.packageName, R.layout.widget_row).apply {
+            val title = g.goal.shown(s)
+            setImageViewResource(R.id.box, if (g.reached) R.drawable.box_done else R.drawable.box_goal)
+            setTextViewText(R.id.name, title)
+            setTextViewText(R.id.sub, "Objectif, ${g.progress()} cette semaine")
+            setTextColor(R.id.sub, BLUE)
+            setOnClickFillInIntent(R.id.row, Intent().putExtra(ActionReceiver.GOAL, g.goal.id))
+            setContentDescription(R.id.row, (if (g.reached) "Annuler la dernière fois : " else "Noter une fois : ") + title)
+        }
+
+        private fun row(context: Context, t: Task, today: LocalDate, s: Settings) = RemoteViews(context.packageName, R.layout.widget_row).apply {
             val done = t.doneAt != null
+            val title = t.shown(s)
             val hot = !done && (t.important || t.date < today)
             setImageViewResource(R.id.box, if (done) R.drawable.box_done else if (hot) R.drawable.box_red else R.drawable.box_blue)
-            setTextViewText(R.id.name, if (done) SpannableString(t.title).apply { setSpan(StrikethroughSpan(), 0, length, 0) } else t.title)
+            setTextViewText(R.id.name, if (done) SpannableString(title).apply { setSpan(StrikethroughSpan(), 0, length, 0) } else title)
             setTextViewText(R.id.sub, if (done) "Fait" else subLabel(t, today))
             setTextColor(R.id.sub, if (hot) RED else BLUE)
             setOnClickFillInIntent(R.id.row, Intent().putExtra(ActionReceiver.ID, t.id))
-            setContentDescription(R.id.row, (if (done) "Remettre à faire : " else "Marquer comme fait : ") + t.title)
+            setContentDescription(R.id.row, (if (done) "Remettre à faire : " else "Marquer comme fait : ") + title)
         }
     }
 }
 
-fun subLabel(t: Task, today: LocalDate): String =
-    if (t.important) "Important, " + whenLabel(t, today).replaceFirstChar { it.lowercase() } else whenLabel(t, today)
+fun subLabel(t: Task, today: LocalDate): String {
+    val at = whenLabel(t, today)
+    val base = if (t.important) "Important, " + at.replaceFirstChar { it.lowercase() } else at
+    return base + (repeatLabel(t.repeat, t.repeatDays)?.let { ", $it" } ?: "")
+}

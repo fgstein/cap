@@ -123,8 +123,9 @@ class AlarmService : Service() {
             val left = queue.value.filter { it.id != ActionReceiver.TEST_ID }
             queue.value = emptyList()
             val now = System.currentTimeMillis().toLocal()
-            val planner = Planner(context.cap.prefs.settings.value)
-            left.forEach { Notifs.remind(context, it, planner.next(it, now), silent) }
+            val settings = context.cap.prefs.settings.value
+            val planner = Planner(settings)
+            left.forEach { Notifs.remind(context, it, planner.next(it, now), settings, silent) }
         }
 
         fun keepOnly(context: Context, ids: Set<Long>) =

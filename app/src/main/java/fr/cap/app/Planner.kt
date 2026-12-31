@@ -18,6 +18,7 @@ data class Settings(
     val weekendTo: Int = 9,
     val pinned: Boolean = true,
     val loudWhenSilent: Boolean = false,
+    val hideAll: Boolean = false,
 )
 
 fun Long.toLocal(zone: ZoneId = ZoneId.systemDefault()): LocalDateTime = LocalDateTime.ofInstant(Instant.ofEpochMilli(this), zone)
@@ -49,6 +50,16 @@ class Planner(private val s: Settings, private val zone: ZoneId = ZoneId.systemD
         val next = if (anchor.isAfter(from)) anchor
         else anchor.plusMinutes((ChronoUnit.MINUTES.between(anchor, from) / step + 1) * step)
         return settle(next, t.minute != null)
+    }
+
+    /** Prochain rappel d'un objectif : une fois, le matin du jour choisi. S'il est passé, il est dû maintenant. */
+    fun next(g: Goal, now: LocalDateTime): LocalDateTime? {
+        val weekday = g.weekday ?: return null
+        val today = now.toLocalDate()
+        val from = if (g.notifiedDay == today.toEpochDay()) today.plusDays(1) else today
+        val at = settle(firstDate(Repeat.Week, dayBit(weekday), from).atTime(MORNING), false)
+        // Raté pendant le silence du soir : tant pis pour cette semaine, on ne réveille personne.
+        return if (!at.isAfter(now) && quietEnd(now) != null) settle(firstDate(Repeat.Week, dayBit(weekday), today.plusDays(1)).atTime(MORNING), false) else at
     }
 
     /** Repousse hors du silence, et jamais avant 9 h pour une tâche sans heure. */

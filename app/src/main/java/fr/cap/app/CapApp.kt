@@ -12,7 +12,7 @@ class CapApp : Application() {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val db by lazy { CapDb.open(this) }
     val prefs by lazy { Prefs(this) }
-    val reminders by lazy { Reminders(this, db.tasks(), prefs) }
+    val reminders by lazy { Reminders(this, db.tasks(), db.goals(), prefs) }
 
     override fun onCreate() {
         super.onCreate()
@@ -36,7 +36,7 @@ class Prefs(context: Context) {
             p.getInt("everyDay", d.everyDay), p.getInt("everyTimed", d.everyTimed), p.getInt("everyImportant", d.everyImportant),
             p.getInt("quietFrom", d.quietFrom), p.getInt("quietTo", d.quietTo),
             p.getInt("weekendFrom", d.weekendFrom), p.getInt("weekendTo", d.weekendTo),
-            p.getBoolean("pinned", d.pinned), p.getBoolean("loudWhenSilent", d.loudWhenSilent),
+            p.getBoolean("pinned", d.pinned), p.getBoolean("loudWhenSilent", d.loudWhenSilent), p.getBoolean("hideAll", d.hideAll),
         )
     }
 
@@ -45,7 +45,7 @@ class Prefs(context: Context) {
             .putInt("everyDay", s.everyDay).putInt("everyTimed", s.everyTimed).putInt("everyImportant", s.everyImportant)
             .putInt("quietFrom", s.quietFrom).putInt("quietTo", s.quietTo)
             .putInt("weekendFrom", s.weekendFrom).putInt("weekendTo", s.weekendTo)
-            .putBoolean("pinned", s.pinned).putBoolean("loudWhenSilent", s.loudWhenSilent)
+            .putBoolean("pinned", s.pinned).putBoolean("loudWhenSilent", s.loudWhenSilent).putBoolean("hideAll", s.hideAll)
             .apply()
         state.value = s
     }

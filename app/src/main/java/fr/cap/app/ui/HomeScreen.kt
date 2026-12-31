@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -33,11 +34,15 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
+import fr.cap.app.Goal
+import fr.cap.app.GoalState
 import fr.cap.app.Task
 import fr.cap.app.cap1
 import fr.cap.app.label
 import fr.cap.app.subLabel
+import fr.cap.app.progress
 import fr.cap.app.toLocal
+import fr.cap.app.weeksLabel
 import java.time.LocalDate
 
 interface TaskActions {
@@ -47,10 +52,13 @@ interface TaskActions {
     fun keep(t: Task)
     fun delete(t: Task)
     fun edit(t: Task)
+    fun mark(g: GoalState)
+    fun unmark(g: GoalState)
+    fun editGoal(g: Goal?)
 }
 
 @Composable
-fun HomeScreen(tasks: List<Task>, today: LocalDate, needsSetup: Boolean, actions: TaskActions, onAdd: () -> Unit, onSettings: () -> Unit, onHistory: () -> Unit, onSetup: () -> Unit) {
+fun HomeScreen(tasks: List<Task>, goals: List<GoalState>, today: LocalDate, needsSetup: Boolean, actions: TaskActions, onAdd: () -> Unit, onSettings: () -> Unit, onHistory: () -> Unit, onSetup: () -> Unit) {
     val open = tasks.filter { it.doneAt == null }
     val late = open.filter { it.date < today }
     val now = open.filter { it.date == today }
@@ -58,6 +66,7 @@ fun HomeScreen(tasks: List<Task>, today: LocalDate, needsSetup: Boolean, actions
     val done = tasks.filter { it.doneAt != null && it.doneAt.toLocal().toLocalDate() == today }.sortedByDescending { it.doneAt }
     val count = late.size + now.size
     var expanded by rememberSaveable { mutableStateOf<Long?>(null) }
+    var openGoal by rememberSaveable { mutableStateOf<Long?>(null) }
 
     Box(Modifier.fillMaxSize().background(Ground)) {
         Column(Modifier.fillMaxSize()) {
@@ -88,10 +97,21 @@ fun HomeScreen(tasks: List<Task>, today: LocalDate, needsSetup: Boolean, actions
                 section("En retard", Red, late, today, expanded, { expanded = it }, actions)
                 section("Aujourd’hui", Ink, now, today, expanded, { expanded = it }, actions)
                 section("Plus tard", Ink, later, today, expanded, { expanded = it }, actions)
-                section("Fait", Muted, done, today, expanded, { expanded = it }, actions)
                 if (tasks.isEmpty()) item(key = "vide") {
                     Text("Ajoute la première chose à ne pas oublier avec le bouton +.", style = text(15, 500, Muted), modifier = Modifier.padding(start = 12.dp, top = 24.dp))
                 }
+                item(key = "objectifs") {
+                    Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Objectifs", style = text(14, 700, Blue), modifier = Modifier.weight(1f).padding(start = 12.dp).semantics { heading() })
+                        Text("Ajouter", style = text(14, 600, Blue), modifier = Modifier.clip(Corner).clickable(role = Role.Button) { actions.editGoal(null) }
+                            .semantics { contentDescription = "Ajouter un objectif" }.padding(horizontal = 12.dp, vertical = 13.dp))
+                    }
+                    if (goals.isEmpty()) Text("Sport, lecture, sommeil : ce que tu veux faire plus souvent, sans date limite.", style = text(13, 500, Muted), modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 8.dp))
+                }
+                items(goals, key = { "g${it.goal.id}" }) { g ->
+                    GoalRow(g, openGoal == g.goal.id, { openGoal = if (openGoal == g.goal.id) null else g.goal.id }, actions)
+                }
+                section("Fait", Muted, done, today, expanded, { expanded = it }, actions)
                 if (tasks.any { it.doneAt != null }) item(key = "historique") {
                     Text("Voir l’historique", style = text(14, 600, Blue), modifier = Modifier.clip(Corner).clickable(role = Role.Button, onClick = onHistory).padding(horizontal = 12.dp, vertical = 14.dp))
                 }
@@ -130,8 +150,8 @@ private fun TaskRow(t: Task, today: LocalDate, open: Boolean, onExpand: () -> Un
                 contentAlignment = Alignment.Center,
             ) {
                 Box(
-                    Modifier.size(22.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(4.dp)).background(if (done) Dim else Ground)
-                        .border(2.dp, if (done) Dim else if (hot) Red else Blue, androidx.compose.foundation.shape.RoundedCornerShape(4.dp)),
+                    Modifier.size(22.dp).clip(RoundedCornerShape(4.dp)).background(if (done) Dim else Ground)
+                        .border(2.dp, if (done) Dim else if (hot) Red else Blue, RoundedCornerShape(4.dp)),
                     contentAlignment = Alignment.Center,
                 ) { if (done) Glyph(Ic.Check, Ground, 16.dp, 3f) }
             }
@@ -157,6 +177,38 @@ private fun TaskRow(t: Task, today: LocalDate, open: Boolean, onExpand: () -> Un
         }
         HorizontalDivider(color = Hair)
     }
+}
+
+@Composable
+private fun GoalRow(g: GoalState, open: Boolean, onExpand: () -> Unit, actions: TaskActions) = Column {
+    Row(Modifier.padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            Modifier.size(46.dp).clip(Corner).clickable(role = Role.Button) { actions.mark(g) }.semantics { contentDescription = (if (g.reached) "Annuler la dernière fois : " else "Noter une fois : ") + g.goal.title },
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(
+                Modifier.size(22.dp).clip(RoundedCornerShape(4.dp)).background(if (g.reached) Dim else Ground).border(1.5.dp, if (g.reached) Dim else Line, RoundedCornerShape(4.dp)),
+                contentAlignment = Alignment.Center,
+            ) { if (g.reached) Glyph(Ic.Check, Ground, 16.dp, 3f) else Glyph(Ic.Plus, Blue, 14.dp, 3f) }
+        }
+        Row(Modifier.weight(1f).heightIn(min = 46.dp).clip(Corner).clickable(onClick = onExpand).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f).padding(end = 10.dp)) {
+                Text(g.goal.title, style = text(15, 500, Ink))
+                Text(g.weeksLabel(), style = text(13, 500, Muted))
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                repeat(g.goal.target) { i ->
+                    Box(Modifier.size(9.dp).clip(RoundedCornerShape(2.dp)).background(if (i < g.count) Blue else Panel).border(1.dp, if (i < g.count) Blue else Dim, RoundedCornerShape(2.dp)))
+                }
+            }
+            Text(g.progress(), style = text(14, 700, if (g.reached) Blue else Ink), modifier = Modifier.padding(start = 8.dp))
+        }
+    }
+    if (open) Row(Modifier.padding(start = 50.dp, bottom = 10.dp, top = 2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        CapButton("Modifier") { actions.editGoal(g.goal) }
+        if (g.count > 0) CapButton("Retirer une fois") { actions.unmark(g) }
+    }
+    HorizontalDivider(color = Hair)
 }
 
 @Composable

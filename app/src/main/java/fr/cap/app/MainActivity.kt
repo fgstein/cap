@@ -41,6 +41,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import fr.cap.app.ui.CapTheme
 import fr.cap.app.ui.Check
 import fr.cap.app.ui.EditSheet
+import fr.cap.app.ui.GoalSheet
 import fr.cap.app.ui.HistoryScreen
 import fr.cap.app.ui.HomeScreen
 import fr.cap.app.ui.SettingsScreen
@@ -56,6 +57,9 @@ class MainActivity : ComponentActivity() {
     /** null = panneau fermé, 0 = nouvelle tâche, sinon la tâche à modifier. */
     private var editing by mutableStateOf<Long?>(null)
 
+    /** Même principe pour les objectifs. */
+    private var editingGoal by mutableStateOf<Long?>(null)
+
     private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         // Après un refus, Android ne repose plus la question : on ouvre la page de réglage.
         if (!ok && !shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS)) openNotificationSettings()
@@ -67,6 +71,7 @@ class MainActivity : ComponentActivity() {
         val bars = SystemBarStyle.dark(Color.TRANSPARENT)
         enableEdgeToEdge(bars, bars)
         if (savedInstanceState == null) readIntent(intent) else if (savedInstanceState.containsKey(ADD)) editing = savedInstanceState.getLong(ADD)
+        if (savedInstanceState?.containsKey(GOAL) == true) editingGoal = savedInstanceState.getLong(GOAL)
         refreshChecks()
         setContent { CapTheme { Content() } }
     }
@@ -74,6 +79,7 @@ class MainActivity : ComponentActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         editing?.let { outState.putLong(ADD, it) }
+        editingGoal?.let { outState.putLong(GOAL, it) }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -102,6 +108,8 @@ class MainActivity : ComponentActivity() {
     @androidx.compose.runtime.Composable
     private fun Content() {
         val tasks by remember { cap.db.tasks().watch() }.collectAsStateWithLifecycle(null)
+        val goalList by remember { cap.db.goals().watch() }.collectAsStateWithLifecycle(null)
+        val marks by remember { cap.db.goals().watchMarks() }.collectAsStateWithLifecycle(null)
         val settings by cap.prefs.settings.collectAsStateWithLifecycle()
         var screen by rememberSaveable { mutableStateOf(if (cap.prefs.welcomed) HOME else WELCOME) }
         val snack = remember { SnackbarHostState() }
@@ -117,7 +125,15 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+        fun removeGoal(g: Goal) {
+            scope.launch {
+                val old = cap.reminders.deleteGoal(g.id)
+                if (snack.showSnackbar("« ${g.title} » supprimé", "Annuler", duration = androidx.compose.material3.SnackbarDuration.Long) == SnackbarResult.ActionPerformed) act { it.restoreGoal(g, old) }
+            }
+        }
+
         val list = tasks ?: return
+        val goals = GoalState.of(goalList ?: return, marks ?: return, today)
         Box(Modifier.fillMaxSize()) {
             when (screen) {
                 WELCOME -> SetupScreen(checks, true, { cap.reminders.testAlarm() }) { cap.prefs.welcomed = true; screen = HOME }
@@ -125,7 +141,7 @@ class MainActivity : ComponentActivity() {
                 SETTINGS -> SettingsScreen(settings, { cap.prefs.save(it); act { r -> r.refresh() } }, { screen = SETUP }) { screen = HOME }
                 HISTORY -> HistoryScreen(list, today, { t -> act { it.undo(t.id) } }) { screen = HOME }
                 else -> HomeScreen(
-                    list, today, checks.any { !it.ok },
+                    list, goals, today, checks.any { !it.ok },
                     object : TaskActions {
                         override fun toggle(t: Task) = act { it.toggle(t.id) }
                         override fun tomorrow(t: Task) = act { it.tomorrow(t.id) }
@@ -133,11 +149,30 @@ class MainActivity : ComponentActivity() {
                         override fun keep(t: Task) = act { it.keep(t.id) }
                         override fun delete(t: Task) = remove(t)
                         override fun edit(t: Task) { editing = t.id }
+                        override fun mark(g: GoalState) {
+                            // Même geste que dans le widget : appuyer sur une case cochée la décoche.
+                            if (g.reached) return act { it.unmark(g.goal.id) }
+                            act { it.mark(g.goal.id) }
+                            scope.launch {
+                                snack.currentSnackbarData?.dismiss()
+                                if (snack.showSnackbar("${g.goal.title} : noté", "Annuler", duration = androidx.compose.material3.SnackbarDuration.Short) == SnackbarResult.ActionPerformed) act { it.unmark(g.goal.id) }
+                            }
+                        }
+                        override fun unmark(g: GoalState) = act { it.unmark(g.goal.id) }
+                        override fun editGoal(g: Goal?) { editingGoal = g?.id ?: 0 }
                     },
                     onAdd = { editing = 0 }, onSettings = { screen = SETTINGS }, onHistory = { screen = HISTORY }, onSetup = { screen = SETUP },
                 )
             }
             SnackbarHost(snack, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 88.dp))
+        }
+        editingGoal?.let { id ->
+            val goal = goals.find { it.goal.id == id }?.goal
+            if (id == 0L || goal != null) GoalSheet(
+                goal, onDismiss = { editingGoal = null },
+                onSave = { g -> act { it.saveGoal(g) }; editingGoal = null },
+                onDelete = { g -> editingGoal = null; removeGoal(g) },
+            )
         }
         editing?.let { id ->
             val task = list.find { it.id == id }
@@ -173,6 +208,7 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         const val ADD = "add"
+        private const val GOAL = "goal"
         private const val HOME = "home"
         private const val WELCOME = "welcome"
         private const val SETUP = "setup"

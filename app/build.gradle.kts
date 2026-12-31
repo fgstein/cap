@@ -13,8 +13,8 @@ android {
         applicationId = "fr.cap.app"
         minSdk = 33
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.1"
     }
     signingConfigs {
         // Clé versionnée : tous les APK (locaux et CI) ont la même signature,

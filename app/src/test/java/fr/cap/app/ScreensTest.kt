@@ -17,6 +17,7 @@ import fr.cap.app.ui.AlarmScreen
 import fr.cap.app.ui.CapTheme
 import fr.cap.app.ui.Check
 import fr.cap.app.ui.EditForm
+import fr.cap.app.ui.GoalForm
 import fr.cap.app.ui.HistoryScreen
 import fr.cap.app.ui.HomeScreen
 import fr.cap.app.ui.SettingsScreen
@@ -44,9 +45,14 @@ class ScreensTest {
         Task(2, "Renouveler l’assurance auto", e, important = true, since = 0),
         Task(3, "Dentiste", e, 14 * 60, since = 0),
         Task(4, "Acheter des piles", e, since = 0),
-        Task(5, "Sortir les poubelles", e + 1, since = 0),
+        Task(5, "Faire les courses", e + 4, since = 0, repeat = Repeat.Week, repeatDays = 64),
         Task(6, "Appeler Mamie", e + 2, 18 * 60 + 30, since = 0),
         Task(7, "Envoyer le colis", e, doneAt = doneAt, since = 0),
+    )
+    private val goals = listOf(
+        GoalState(Goal(1, "Sport", 1, 3), 1, 12, true),
+        GoalState(Goal(2, "Lire", 3), 1, 4, false),
+        GoalState(Goal(3, "Bien dormir", 5), 0, 0, false),
     )
     private val log = mutableListOf<String>()
     private val actions = object : TaskActions {
@@ -56,12 +62,15 @@ class ScreensTest {
         override fun keep(t: Task) { log += "keep ${t.id}" }
         override fun delete(t: Task) { log += "delete ${t.id}" }
         override fun edit(t: Task) { log += "edit ${t.id}" }
+        override fun mark(g: GoalState) { log += "mark ${g.goal.id}" }
+        override fun unmark(g: GoalState) { log += "unmark ${g.goal.id}" }
+        override fun editGoal(g: Goal?) { log += "goal ${g?.id}" }
     }
     private fun show(c: @Composable () -> Unit) = rule.setContent { CapTheme { androidx.compose.material3.Surface(content = c) } }
     private fun shot(name: String) = rule.onRoot().captureRoboImage("build/ecrans/$name.png")
 
     @Test fun accueil() {
-        show { HomeScreen(tasks, today, false, actions, { log += "add" }, {}, {}, {}) }
+        show { HomeScreen(tasks, goals, today, false, actions, { log += "add" }, {}, {}, {}) }
         rule.onNodeWithText("4 choses à faire").assertExists()
         rule.onNodeWithText("Appeler le plombier").performClick()
         shot("accueil")
@@ -72,8 +81,8 @@ class ScreensTest {
         assertEquals(listOf("tomorrow 1", "flag 1", "toggle 3", "add"), log)
     }
 
-    @Test fun accueil_vide() { show { HomeScreen(emptyList(), today, true, actions, {}, {}, {}, {}) }; shot("vide") }
-    @Test fun accueil_reports() { show { HomeScreen(listOf(tasks[3].copy(postponed = 3)), today, false, actions, {}, {}, {}, {}) }; shot("reports") }
+    @Test fun accueil_vide() { show { HomeScreen(emptyList(), emptyList(), today, true, actions, {}, {}, {}, {}) }; shot("vide") }
+    @Test fun accueil_reports() { show { HomeScreen(listOf(tasks[3].copy(postponed = 3)), emptyList(), today, false, actions, {}, {}, {}, {}) }; shot("reports") }
 
     @Test fun ajout() {
         var saved: Task? = null
@@ -81,9 +90,45 @@ class ScreensTest {
         rule.onNodeWithContentDescription("Chose à faire").performTextInput("Rendre les clés à Sam ")
         rule.onNodeWithText("Demain").performClick()
         rule.onNodeWithText("Important").performClick()
+        rule.onNodeWithText("Privé").performClick()
         shot("ajout")
         rule.onNodeWithText("Ajouter").performClick()
-        assertEquals(Task(title = "Rendre les clés à Sam", day = e + 1, important = true, since = 0), saved)
+        assertEquals(Task(title = "Rendre les clés à Sam", day = e + 1, important = true, since = 0, secret = true), saved)
+    }
+
+    @Test fun ajout_chaque_dimanche() {
+        var saved: Task? = null
+        show { EditForm(null, today, { saved = it }, {}, focus = false) }
+        rule.onNodeWithContentDescription("Chose à faire").performTextInput("Faire les courses")
+        rule.onNodeWithText("Semaine").performClick()
+        rule.onNodeWithContentDescription("dimanche").performClick()
+        // Mercredi, choisi par défaut car c'est aujourd'hui.
+        rule.onNodeWithContentDescription("mercredi").performClick()
+        shot("recurrence")
+        rule.onNodeWithText("Ajouter").performClick()
+        assertEquals(Task(title = "Faire les courses", day = e + 4, since = 0, repeat = Repeat.Week, repeatDays = 64), saved)
+    }
+
+    @Test fun objectif() {
+        var saved: Goal? = null
+        show { GoalForm(null, { saved = it }, {}, focus = false) }
+        rule.onNodeWithContentDescription("Objectif").performTextInput("Lire")
+        rule.onNodeWithContentDescription("3 fois par semaine").performClick()
+        rule.onNodeWithContentDescription("jeudi").performClick()
+        shot("objectif")
+        rule.onNodeWithText("Ajouter").performClick()
+        assertEquals(Goal(title = "Lire", target = 3, weekday = 4), saved)
+    }
+
+    @Test fun accueil_objectifs() {
+        show { HomeScreen(tasks.take(2), goals, today, false, actions, {}, {}, {}, {}) }
+        rule.onNodeWithText("Lire").performClick()
+        shot("objectifs")
+        rule.onNodeWithContentDescription("Noter une fois : Lire").performClick()
+        rule.onNodeWithContentDescription("Annuler la dernière fois : Sport").assertExists()
+        rule.onNodeWithText("Retirer une fois").performClick()
+        rule.onNodeWithContentDescription("Ajouter un objectif").performClick()
+        assertEquals(listOf("mark 2", "unmark 2", "goal null"), log)
     }
 
     @Test fun modifier() { show { EditForm(tasks[5], today, {}, {}) }; shot("modifier") }
@@ -101,7 +146,7 @@ class ScreensTest {
         lateinit var box: FrameLayout
         a.runOnUiThread {
             box = FrameLayout(a)
-            box.addView(CapWidget.build(a, tasks.take(4), tasks.takeLast(1), today).apply(a, box))
+            box.addView(CapWidget.build(a, tasks.take(4), tasks.takeLast(1), goals, today, Settings()).apply(a, box))
             a.setContentView(box, FrameLayout.LayoutParams(1040, 1000))
         }
         rule.waitForIdle()

@@ -12,7 +12,7 @@ import java.time.LocalDateTime
  * Point de passage unique : toute modification d'une tâche passe par ici, puis refresh() remet d'accord
  * les notifications, l'alarme, le widget et le prochain réveil du téléphone.
  */
-class Reminders(private val context: Context, private val dao: TaskDao, private val prefs: Prefs) {
+class Reminders(private val context: Context, private val dao: TaskDao, private val goals: GoalDao, private val prefs: Prefs) {
     private val lock = Mutex()
     private fun now() = System.currentTimeMillis()
 
@@ -20,11 +20,52 @@ class Reminders(private val context: Context, private val dao: TaskDao, private 
     suspend fun restore(task: Task) = change { dao.insert(task) }
     suspend fun delete(task: Task) = change { dao.delete(task) }
 
-    suspend fun done(id: Long) = edit(id) { it.copy(doneAt = now(), snoozedUntil = null) }
-    suspend fun undo(id: Long) = edit(id) { it.copy(doneAt = null, since = now()) }
-    suspend fun toggle(id: Long) = edit(id) {
-        if (it.doneAt == null) it.copy(doneAt = now(), snoozedUntil = null) else it.copy(doneAt = null, since = now())
+    suspend fun done(id: Long) = change { dao.get(id)?.let { finish(it) } }
+    suspend fun undo(id: Long) = change { dao.get(id)?.let { reopen(it) } }
+    suspend fun toggle(id: Long) = change { dao.get(id)?.let { if (it.doneAt == null) finish(it) else reopen(it) } }
+
+    private suspend fun finish(t: Task) {
+        if (t.doneAt != null) return
+        val done = t.copy(doneAt = now(), snoozedUntil = null)
+        if (t.repeat == Repeat.None) return dao.update(done)
+        // L'occurrence faite part dans l'historique, la tâche avance à la prochaine date.
+        dao.insert(done.copy(id = 0, repeat = Repeat.None, repeatDays = 0, parent = t.id))
+        dao.update(t.copy(day = t.following(now().toLocal().toLocalDate()).toEpochDay(), since = now(), snoozedUntil = null, postponed = 0))
     }
+
+    private suspend fun reopen(t: Task) {
+        val parent = t.parent?.let { dao.get(it) }
+        if (parent == null) return dao.update(t.copy(doneAt = null, since = now(), parent = null))
+        // On ramène la tâche récurrente à cette date, plutôt que d'avoir deux lignes.
+        dao.delete(t)
+        dao.update(parent.copy(day = minOf(parent.day, t.day), since = now(), snoozedUntil = null))
+    }
+
+    suspend fun saveGoal(g: Goal) = change {
+        // Ajouté dans la journée pour aujourd'hui : pas de rappel immédiat, on vient de l'écrire.
+        val local = now().toLocal()
+        val late = g.weekday == local.dayOfWeek.value && local.toLocalTime() >= Planner.MORNING
+        goals.insert(if (late) g.copy(notifiedDay = local.toLocalDate().toEpochDay()) else g)
+    }
+    suspend fun mark(id: Long) = change { goals.get(id)?.let { addMark(it) } }
+    suspend fun unmark(id: Long) = change { removeMark(id) }
+
+    /** Depuis le widget : une fois de plus, ou annuler la dernière si l'objectif est déjà atteint. */
+    suspend fun toggleGoal(id: Long) = change {
+        val g = goals.get(id) ?: return@change
+        if (GoalState.of(listOf(g), goals.marks(), now().toLocal().toLocalDate()).first().reached) removeMark(id) else addMark(g)
+    }
+
+    private suspend fun addMark(g: Goal) = goals.insert(listOf(Mark(goalId = g.id, day = now().toLocal().toLocalDate().toEpochDay(), target = g.target)))
+    private suspend fun removeMark(id: Long) = goals.deleteLast(id, now().toLocal().toLocalDate().monday().toEpochDay())
+
+    suspend fun deleteGoal(id: Long): List<Mark> {
+        val marks = goals.marks().filter { it.goalId == id }
+        change { goals.delete(id); goals.deleteMarks(id) }
+        return marks
+    }
+    suspend fun restoreGoal(g: Goal, marks: List<Mark>) = change { goals.insert(g); goals.insert(marks) }
+
     suspend fun snooze(id: Long) = edit(id) { it.copy(snoozedUntil = now() + HOUR) }
     suspend fun tomorrow(id: Long) = edit(id) {
         it.copy(day = now().toLocal().toLocalDate().plusDays(1).toEpochDay(), since = now(), snoozedUntil = null, postponed = it.postponed + 1)
@@ -50,6 +91,10 @@ class Reminders(private val context: Context, private val dao: TaskDao, private 
         due.forEach { dao.update(it.copy(since = at, snoozedUntil = null)) }
         val dueIds = due.map { it.id }.toSet()
 
+        val dueGoals = goals.all().filter { g -> planner.next(g, local)?.let { !it.isAfter(local) } == true }
+        dueGoals.forEach { goals.insert(it.copy(notifiedDay = today.toEpochDay())) }
+        val states = GoalState.of(goals.all(), goals.marks(), today)
+
         val open = dao.open()
         val next = open.associate { it.id to planner.next(it, local) }
 
@@ -60,23 +105,30 @@ class Reminders(private val context: Context, private val dao: TaskDao, private 
         Notifs.cancelAllBut(context, waiting - loud.map { it.id }.toSet())
         AlarmService.keepOnly(context, waiting)
 
+        // Un titre modifié ou devenu privé doit changer aussi dans ce qui est déjà affiché.
+        Notifs.outdated(context, open, settings).forEach { Notifs.remind(context, it, next.getValue(it.id), settings, silent = true) }
+
+        val goalsToday = states.filter { it.goal.weekday == today.dayOfWeek.value && !it.markedToday && !it.reached }
+        Notifs.goals(context, goalsToday, dueGoals.map { it.id }.toSet(), settings, silent = loud.isNotEmpty() || normal.isNotEmpty())
+
         // Une seule sonnerie, même si plusieurs tâches tombent en même temps.
-        normal.forEachIndexed { i, t -> Notifs.remind(context, t, next.getValue(t.id), silent = i > 0 || loud.isNotEmpty()) }
+        normal.forEachIndexed { i, t -> Notifs.remind(context, t, next.getValue(t.id), settings, silent = i > 0 || loud.isNotEmpty()) }
         if (loud.isNotEmpty()) AlarmService.ring(context, loud)
 
         val doneToday = dao.doneSince(today.atStartOfDay().toMillis())
         val todo = open.filter { it.date <= today }
-        if (settings.pinned) Notifs.pin(context, todo, doneToday.size, open.count { it.date == today.plusDays(1) })
+        val free = states.filter { it.goal.weekday == null }
+        if (settings.pinned) Notifs.pin(context, todo, free.filter { !it.reached }, doneToday.size, open.count { it.date == today.plusDays(1) }, settings)
         else Notifs.unpin(context)
-        CapWidget.update(context, todo, doneToday, today)
+        CapWidget.update(context, todo, doneToday, free, today, settings)
 
-        schedule(open, next, today.plusDays(1).atStartOfDay())
+        schedule(open, next, goals.all().mapNotNull { planner.next(it, local) }, today.plusDays(1).atStartOfDay())
     }
 
     /** Un seul réveil programmé à la fois : le plus proche. Minuit compte, pour changer de jour. */
-    private fun schedule(open: List<Task>, next: Map<Long, LocalDateTime>, midnight: LocalDateTime) {
+    private fun schedule(open: List<Task>, next: Map<Long, LocalDateTime>, goals: List<LocalDateTime>, midnight: LocalDateTime) {
         val am = context.getSystemService(AlarmManager::class.java)
-        val at = next.values.minOrNull()
+        val at = (next.values + goals).minOrNull()
         val first = open.filter { next[it.id] == at }
         val wake = PendingIntent.getBroadcast(
             context, 0, Intent(context, ActionReceiver::class.java).setAction(ActionReceiver.WAKE),
