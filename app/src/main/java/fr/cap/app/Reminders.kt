@@ -98,11 +98,17 @@ class Reminders(private val context: Context, private val dao: TaskDao, private 
         val open = dao.open()
         val next = open.associate { it.id to planner.next(it, local) }
 
+        val todo = open.filter { it.date <= today }
+        Notifs.todo = todo.size
+
         // Une tâche faite, reportée ou supprimée ne doit plus rien afficher.
         val waiting = open.filter { it.date <= today && it.snoozedUntil == null }.map { it.id }.toSet()
         val (loud, normal) = open.filter { it.id in dueIds }.partition { it.important }
         // L'alarme remplace la notification laissée par la précédente.
-        Notifs.cancelAllBut(context, waiting - loud.map { it.id }.toSet())
+        val keep = waiting - loud.map { it.id }.toSet()
+        val reminders = (Notifs.shownReminders(context) intersect keep) + normal.map { it.id }
+        Notifs.cancelAllBut(context, keep)
+        if (reminders.isEmpty()) Notifs.bundle(context, 0)
         AlarmService.keepOnly(context, waiting)
 
         // Un titre modifié ou devenu privé doit changer aussi dans ce qui est déjà affiché.
@@ -113,10 +119,10 @@ class Reminders(private val context: Context, private val dao: TaskDao, private 
 
         // Une seule sonnerie, même si plusieurs tâches tombent en même temps.
         normal.forEachIndexed { i, t -> Notifs.remind(context, t, next.getValue(t.id), settings, silent = i > 0 || loud.isNotEmpty()) }
+        if (reminders.isNotEmpty()) Notifs.bundle(context, reminders.size)
         if (loud.isNotEmpty()) AlarmService.ring(context, loud)
 
         val doneToday = dao.doneSince(today.atStartOfDay().toMillis())
-        val todo = open.filter { it.date <= today }
         val free = states.filter { it.goal.weekday == null }
         if (settings.pinned) Notifs.pin(context, todo, doneToday.size, open.count { it.date == today.plusDays(1) }, settings)
         else Notifs.unpin(context)
@@ -124,6 +130,7 @@ class Reminders(private val context: Context, private val dao: TaskDao, private 
         val shownGoals = if (settings.pinnedGoals) states.filter { !it.reached } else emptyList()
         Notifs.pinGoals(context, shownGoals, local, settings)
         val turn = if (shownGoals.size > 1) planner.nextTurn(local) else null
+        CapTile.update(context)
         CapWidget.update(context, todo, doneToday, free, today, settings)
 
         schedule(open, next, goals.all().mapNotNull { planner.next(it, local) } + listOfNotNull(turn), today.plusDays(1).atStartOfDay())

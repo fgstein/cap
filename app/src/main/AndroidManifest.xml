@@ -43,6 +43,19 @@
             android:exported="false"
             android:foregroundServiceType="systemExempted" />
 
+        <service
+            android:name=".CapTile"
+            android:exported="true"
+            android:icon="@drawable/ic_cap"
+            android:label="Choses à faire"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <!-- Cap prévient quand le nombre change, Android n'a pas à demander. -->
+            <meta-data android:name="android.service.quicksettings.ACTIVE_TILE" android:value="true" />
+        </service>
+
         <receiver android:name=".ActionReceiver" android:exported="false" />
 
         <receiver android:name=".SystemReceiver" android:exported="true">

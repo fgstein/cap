@@ -138,7 +138,9 @@ class MainActivity : ComponentActivity() {
             when (screen) {
                 WELCOME -> SetupScreen(checks, true, { cap.reminders.testAlarm() }) { cap.prefs.welcomed = true; screen = HOME }
                 SETUP -> SetupScreen(checks, false, { cap.reminders.testAlarm() }) { screen = HOME }
-                SETTINGS -> SettingsScreen(settings, { cap.prefs.save(it); act { r -> r.refresh() } }, { screen = SETUP }) { screen = HOME }
+                SETTINGS -> SettingsScreen(settings, { cap.prefs.save(it); act { r -> r.refresh() } }, { screen = SETUP }, {
+                    CapTile.offer(this@MainActivity) { scope.launch { snack.showSnackbar(it) } }
+                }) { screen = HOME }
                 HISTORY -> HistoryScreen(list, today, { t -> act { it.undo(t.id) } }) { screen = HOME }
                 else -> HomeScreen(
                     list, goals, today, checks.any { !it.ok },

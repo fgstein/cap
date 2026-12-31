@@ -125,7 +125,10 @@ class AlarmService : Service() {
             val now = System.currentTimeMillis().toLocal()
             val settings = context.cap.prefs.settings.value
             val planner = Planner(settings)
+            if (left.isEmpty()) return
+            val shown = Notifs.shownReminders(context) + left.map { it.id }
             left.forEach { Notifs.remind(context, it, planner.next(it, now), settings, silent) }
+            Notifs.bundle(context, shown.size)
         }
 
         fun keepOnly(context: Context, ids: Set<Long>) =

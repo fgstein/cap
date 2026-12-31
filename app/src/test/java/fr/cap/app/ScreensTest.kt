@@ -143,7 +143,7 @@ class ScreensTest {
     }
 
     @Test fun modifier() { show { EditForm(tasks[5], today, {}, {}) }; shot("modifier") }
-    @Test fun reglages() { show { SettingsScreen(Settings(), {}, {}, {}) }; shot("reglages") }
+    @Test fun reglages() { show { SettingsScreen(Settings(), {}, {}, {}, {}) }; shot("reglages") }
     @Test fun historique() { show { HistoryScreen(tasks + tasks[3].copy(id = 9, doneAt = doneAt - 86_400_000), today, {}, {}) }; shot("historique") }
     @Test fun bienvenue() {
         show { SetupScreen(listOf(Check("Notifications", "Pour afficher les rappels et le compteur du jour.", true) {}, Check("Batterie sans restriction", "Pour que Samsung ne mette pas Cap en veille.", false) {}, Check("Plein écran", "Pour l’alarme des choses importantes.", true) {}), true, {}, {}) }

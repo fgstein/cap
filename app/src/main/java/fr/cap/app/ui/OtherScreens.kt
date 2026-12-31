@@ -58,7 +58,7 @@ private fun Page(title: String, onBack: (() -> Unit)?, content: @Composable Colu
 }
 
 @Composable
-fun SettingsScreen(s: Settings, onChange: (Settings) -> Unit, onSetup: () -> Unit, onBack: () -> Unit) = Page("Réglages", onBack) {
+fun SettingsScreen(s: Settings, onChange: (Settings) -> Unit, onSetup: () -> Unit, onTile: () -> Unit, onBack: () -> Unit) = Page("Réglages", onBack) {
     Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(24.dp)) {
         Title("Me relancer toutes les")
         Choice("Dans la journée", s.everyDay, EVERY, ::every, 132) { onChange(s.copy(everyDay = it)) }
@@ -76,6 +76,13 @@ fun SettingsScreen(s: Settings, onChange: (Settings) -> Unit, onSetup: () -> Uni
         Toggle("Compteur du jour en haut de l’écran", s.pinned) { onChange(s.copy(pinned = it)) }
         Toggle("Objectifs en haut de l’écran", s.pinnedGoals) { onChange(s.copy(pinnedGoals = it)) }
         Text("Notif verte, silencieuse. L’objectif affiché change toutes les heures.", style = text(13, 500, Muted))
+        Row(Modifier.fillMaxWidth().heightIn(min = 54.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                Text("Bouton dans le volet", style = text(14, 500, Ink))
+                Text("Le nombre de choses à faire, à côté du Wi-Fi.", style = text(13, 500, Muted))
+            }
+            CapButton("Ajouter", onClick = onTile)
+        }
         Toggle("Alarme sonore même en silencieux", s.loudWhenSilent) { onChange(s.copy(loudWhenSilent = it)) }
         Text("Sans cette option, l’alarme vibre mais ne sonne pas en silencieux.", style = text(13, 500, Muted))
         Spacer(Modifier.height(24.dp))

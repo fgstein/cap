@@ -8,17 +8,13 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.Color
-import android.graphics.Paint
-import android.graphics.Typeface
+import android.graphics.drawable.Icon
 import android.net.Uri
 import android.view.View
 import android.widget.RemoteViews
+import androidx.annotation.DrawableRes
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
-import androidx.core.graphics.drawable.IconCompat
 import java.time.LocalDate
 import java.time.LocalDateTime
 
@@ -32,6 +28,7 @@ object Notifs {
     private const val PINNED_ID = 1
     const val ALARM_ID = 2
     const val GOALS_ID = 3
+    private const val BUNDLE_ID = 4
     private const val BLUE = 0xFF8AB4FF.toInt()
     private const val GREEN = 0xFF5FD3B8.toInt()
     private const val RED = 0xFFFF7D8A.toInt()
@@ -54,6 +51,20 @@ object Notifs {
         ))
     }
 
+    /** Choses à faire aujourd'hui, tenu à jour par Reminders avant tout affichage. */
+    @Volatile var todo = 0
+
+    /**
+     * Toutes les notifications portent le nombre : Android n'en montre parfois qu'une dans la barre du haut,
+     * et remplace l'icône par la flèche s'il regroupe des icônes différentes.
+     */
+    @DrawableRes
+    fun icon(context: Context, n: Int = todo, @DrawableRes none: Int = R.drawable.ic_cap): Int {
+        if (n == 0) return none
+        val icons = context.resources.obtainTypedArray(R.array.numbers)
+        return icons.getResourceId(minOf(n, icons.length()) - 1, none).also { icons.recycle() }
+    }
+
     fun openApp(context: Context, add: Boolean = false): PendingIntent = PendingIntent.getActivity(
         context, if (add) 1 else 0,
         Intent(context, MainActivity::class.java).putExtra(MainActivity.ADD, add).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
@@ -68,7 +79,7 @@ object Notifs {
     )
 
     private fun base(context: Context, channel: String, t: Task, s: Settings) = NotificationCompat.Builder(context, channel)
-        .setSmallIcon(R.drawable.ic_cap)
+        .setSmallIcon(icon(context))
         .setContentTitle(t.shown(s))
         .setContentIntent(openApp(context))
         .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
@@ -83,9 +94,32 @@ object Notifs {
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setSilent(silent)
+            .setGroup(REMIND)
+            .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN)
             .build()
         post(context, TAG, t.id.toInt(), n)
     }
+
+    /**
+     * Réunit les rappels sous une seule icône dans la barre du haut, sinon ils en chassent le compteur.
+     * Chacun sonne et s'affiche toujours séparément. Ne retirer cet en-tête qu'une fois vide : il emporte ses rappels.
+     */
+    fun bundle(context: Context, reminders: Int) {
+        if (reminders == 0) return NotificationManagerCompat.from(context).cancel(BUNDLE_ID)
+        post(context, null, BUNDLE_ID, NotificationCompat.Builder(context, REMIND)
+            .setSmallIcon(icon(context))
+            .setColor(BLUE)
+            .setContentTitle(if (reminders == 1) "1 rappel" else "$reminders rappels")
+            .setContentIntent(openApp(context))
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setGroup(REMIND)
+            .setGroupSummary(true)
+            .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN)
+            .build())
+    }
+
+    fun shownReminders(context: Context): Set<Long> = context.getSystemService(NotificationManager::class.java)
+        .activeNotifications.filter { it.tag == TAG }.map { it.id.toLong() }.toSet()
 
     /** Notification de l'alarme : ouvre le plein écran si le téléphone est verrouillé, une bannière sinon. */
     fun alarm(context: Context, t: Task): Notification {
@@ -105,12 +139,14 @@ object Notifs {
             .build()
     }
 
-    /** Tâches encore affichées avec un ancien titre. */
+    /** Tâches encore affichées avec un ancien titre ou un ancien nombre. */
     fun outdated(context: Context, open: List<Task>, s: Settings): List<Task> {
-        val shown = context.getSystemService(NotificationManager::class.java).activeNotifications.filter { it.tag == TAG }
-            .associate { it.id.toLong() to it.notification.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString() }
-        return open.filter { it.id in shown && shown[it.id] != it.shown(s) }
+        val shown = context.getSystemService(NotificationManager::class.java).activeNotifications.filter { it.tag == TAG }.associateBy { it.id.toLong() }
+        return open.filter { t -> shown[t.id]?.notification?.let { !it.upToDate(context, t.shown(s)) } ?: false }
     }
+
+    private fun Notification.upToDate(context: Context, title: String) =
+        extras.getCharSequence(Notification.EXTRA_TITLE)?.toString() == title && smallIcon?.let { it.type == Icon.TYPE_RESOURCE && it.resId == icon(context) } == true
 
     /** Un objectif prévu ce jour : une notification, sans relance, retirée une fois faite ou le lendemain. */
     fun goals(context: Context, today: List<GoalState>, due: Set<Long>, s: Settings, silent: Boolean) {
@@ -119,11 +155,11 @@ object Notifs {
         shown.values.filter { n -> today.none { it.goal.id == n.id.toLong() } }.forEach { nm.cancel(GOAL_TAG, it.id) }
         var quiet = silent
         today.forEach { g ->
-            val old = shown[g.goal.id]?.notification?.extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString()
+            val old = shown[g.goal.id]?.notification
             val isDue = g.goal.id in due
-            if (!isDue && (old == null || old == g.goal.shown(s))) return@forEach
+            if (!isDue && (old == null || old.upToDate(context, g.goal.shown(s)))) return@forEach
             val n = NotificationCompat.Builder(context, REMIND)
-                .setSmallIcon(R.drawable.ic_cap)
+                .setSmallIcon(icon(context))
                 .setColor(BLUE)
                 .setContentTitle(g.goal.shown(s))
                 .setContentText(if (g.counted) "Objectif du jour, ${g.progress()} cette semaine" else "Objectif du jour")
@@ -159,7 +195,7 @@ object Notifs {
             }
         }
         val b = NotificationCompat.Builder(context, GOALS)
-            .setSmallIcon(R.drawable.ic_goal)
+            .setSmallIcon(icon(context, none = R.drawable.ic_goal))
             .setColor(GREEN)
             .setContentTitle(now.goal.shown(s))
             .setSubText("Objectifs")
@@ -183,6 +219,7 @@ object Notifs {
     fun pin(context: Context, todo: List<Task>, done: Int, tomorrow: Int, s: Settings) {
         val n = todo.size
         val b = NotificationCompat.Builder(context, PINNED)
+            .setSmallIcon(icon(context))
             .setContentTitle(when (n) {
                 0 -> if (done > 0) "Tout est fait pour aujourd’hui" else "Rien à faire aujourd’hui"
                 1 -> "1 chose à faire"
@@ -199,9 +236,8 @@ object Notifs {
             .setDeleteIntent(action(context, ActionReceiver.WAKE, 0))
             .addAction(0, "Ajouter", openApp(context, add = true))
         if (n == 0) {
-            b.setSmallIcon(R.drawable.ic_cap)
             if (tomorrow > 0) b.setContentText("Demain : $tomorrow")
-        } else b.setSmallIcon(number(n)).setContentText(todo.joinToString(", ") { it.shown(s) })
+        } else b.setContentText(todo.joinToString(", ") { it.shown(s) })
         if (n > 0) {
             val lines = NotificationCompat.InboxStyle()
             todo.take(6).forEach { lines.addLine((if (it.important) "! " else "") + it.shown(s)) }
@@ -222,20 +258,5 @@ object Notifs {
     private fun post(context: Context, tag: String?, id: Int, n: Notification) {
         if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         NotificationManagerCompat.from(context).notify(tag, id, n)
-    }
-
-    private fun number(n: Int): IconCompat {
-        val size = 96
-        val text = if (n > 99) "99" else "$n"
-        val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE
-            typeface = Typeface.DEFAULT_BOLD
-            textAlign = Paint.Align.CENTER
-            textSize = if (text.length == 1) 104f else 80f
-        }
-        val y = size / 2f - (paint.descent() + paint.ascent()) / 2
-        Canvas(bitmap).drawText(text, size / 2f, y, paint)
-        return IconCompat.createWithBitmap(bitmap)
     }
 }

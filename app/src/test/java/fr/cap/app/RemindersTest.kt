@@ -186,4 +186,26 @@ class RemindersTest {
         app.prefs.save(app.prefs.settings.value.copy(pinnedGoals = false)); r.refresh()
         assertNull(pinned())
     }
+
+    @Test fun le_nombre_sur_toutes_les_notifs() = runBlocking {
+        fun bundle() = shadowOf(nm).getNotification(4)?.extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString()
+        fun icons() = nm.activeNotifications.map { app.resources.getResourceEntryName(it.notification.smallIcon.resId) }.toSet()
+        r.saveGoal(Goal(title = "Lire", target = 0))
+        assertEquals("sans tâche, chacune la sienne", setOf("ic_cap", "ic_goal"), icons())
+        val ids = listOf(due("a"), due("b"), due("c"))
+        r.refresh()
+        assertEquals("compteur, objectifs, en-tête et 3 rappels", 6, nm.activeNotifications.size)
+        assertEquals("3 rappels", bundle())
+        assertEquals(setOf("ic_n3"), icons())
+        // Les rappels déjà affichés suivent aussi.
+        r.done(ids[0])
+        assertEquals(5, nm.activeNotifications.size)
+        assertEquals(setOf("ic_n2"), icons())
+        r.done(ids[1])
+        assertEquals("1 rappel", bundle())
+        assertNotNull(title("tache", ids[2]))
+        r.done(ids[2])
+        assertNull("plus rien à rappeler", bundle())
+        assertEquals("ic_n99", app.resources.getResourceEntryName(Notifs.icon(app, 140)))
+    }
 }
