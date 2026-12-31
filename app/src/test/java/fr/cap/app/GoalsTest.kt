@@ -58,6 +58,28 @@ class GoalsTest {
         assertEquals(at(9, wed.plusDays(3)), p.next(g.copy(weekday = 6), at(12)))
     }
 
+    @Test fun `sans compter`() {
+        val g = Goal(1, "Etre plus detendu", 0)
+        val s = GoalState.of(listOf(g), emptyList(), wed).single()
+        assertEquals(GoalState(g, 0, 0, false), s)
+        assertEquals(false, s.reached)
+        assertEquals("À garder en tête", s.weeksLabel())
+        // Les semaines réussies quand on comptait encore restent acquises.
+        assertEquals(1, GoalState.of(listOf(g), listOf(Mark(goalId = 1, day = wed.minusDays(7).toEpochDay(), target = 1)), wed).single().weeks)
+    }
+
+    @Test fun `chacun son tour`() {
+        val all = (1L..3L).map { GoalState(Goal(it, "$it", 0), 0, 0, false) }
+        val day = (9..20).map { all.turn(wed.atTime(it, 0))!!.goal.id }
+        assertEquals(setOf(1L, 2L, 3L), day.take(3).toSet())
+        assertEquals("quatre fois chacun", listOf(4, 4, 4), day.groupBy { it }.values.map { it.size })
+        assertEquals("pas la meme heure le lendemain", false, all.turn(wed.atTime(9, 0)) == all.turn(wed.plusDays(1).atTime(9, 0)))
+        assertNull(emptyList<GoalState>().turn(wed.atTime(9, 0)))
+        val p = Planner(Settings(), ZoneId.of("Europe/Paris"))
+        assertEquals(wed.atTime(15, 0), p.nextTurn(wed.atTime(14, 20)))
+        assertEquals("pas la nuit", wed.plusDays(1).atTime(8, 0), p.nextTurn(wed.atTime(20, 30)))
+    }
+
     @Test fun masque() {
         assertEquals("App… plo…", mask("Appeler le plombier"))
         assertEquals("Ren… ass… au…", mask("Renouveler l’assurance auto"))

@@ -53,6 +53,7 @@ class ScreensTest {
         GoalState(Goal(1, "Sport", 1, 3), 1, 12, true),
         GoalState(Goal(2, "Lire", 3), 1, 4, false),
         GoalState(Goal(3, "Bien dormir", 5), 0, 0, false),
+        GoalState(Goal(4, "Être plus détendu", 0), 0, 0, false),
     )
     private val log = mutableListOf<String>()
     private val actions = object : TaskActions {
@@ -118,6 +119,16 @@ class ScreensTest {
         shot("objectif")
         rule.onNodeWithText("Ajouter").performClick()
         assertEquals(Goal(title = "Lire", target = 3, weekday = 4), saved)
+    }
+
+    @Test fun objectif_sans_compter() {
+        var saved: Goal? = null
+        show { GoalForm(null, { saved = it }, {}, focus = false) }
+        rule.onNodeWithContentDescription("Objectif").performTextInput("Être plus détendu")
+        rule.onNodeWithText("Compter les fois par semaine").performClick()
+        shot("sans_compter")
+        rule.onNodeWithText("Ajouter").performClick()
+        assertEquals(Goal(title = "Être plus détendu", target = 0), saved)
     }
 
     @Test fun accueil_objectifs() {

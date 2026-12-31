@@ -106,7 +106,7 @@ fun HomeScreen(tasks: List<Task>, goals: List<GoalState>, today: LocalDate, need
                         Text("Ajouter", style = text(14, 600, Blue), modifier = Modifier.clip(Corner).clickable(role = Role.Button) { actions.editGoal(null) }
                             .semantics { contentDescription = "Ajouter un objectif" }.padding(horizontal = 12.dp, vertical = 13.dp))
                     }
-                    if (goals.isEmpty()) Text("Sport, lecture, sommeil : ce que tu veux faire plus souvent, sans date limite.", style = text(13, 500, Muted), modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 8.dp))
+                    if (goals.isEmpty()) Text("Sport, lecture, être plus détendu : ce que tu veux garder en tête, sans date limite.", style = text(13, 500, Muted), modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 8.dp))
                 }
                 items(goals, key = { "g${it.goal.id}" }) { g ->
                     GoalRow(g, openGoal == g.goal.id, { openGoal = if (openGoal == g.goal.id) null else g.goal.id }, actions)
@@ -182,7 +182,9 @@ private fun TaskRow(t: Task, today: LocalDate, open: Boolean, onExpand: () -> Un
 @Composable
 private fun GoalRow(g: GoalState, open: Boolean, onExpand: () -> Unit, actions: TaskActions) = Column {
     Row(Modifier.padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(
+        if (!g.counted) Box(Modifier.size(46.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(8.dp).clip(RoundedCornerShape(4.dp)).background(Blue))
+        } else Box(
             Modifier.size(46.dp).clip(Corner).clickable(role = Role.Button) { actions.mark(g) }.semantics { contentDescription = (if (g.reached) "Annuler la dernière fois : " else "Noter une fois : ") + g.goal.title },
             contentAlignment = Alignment.Center,
         ) {
@@ -201,12 +203,12 @@ private fun GoalRow(g: GoalState, open: Boolean, onExpand: () -> Unit, actions: 
                     Box(Modifier.size(9.dp).clip(RoundedCornerShape(2.dp)).background(if (i < g.count) Blue else Panel).border(1.dp, if (i < g.count) Blue else Dim, RoundedCornerShape(2.dp)))
                 }
             }
-            Text(g.progress(), style = text(14, 700, if (g.reached) Blue else Ink), modifier = Modifier.padding(start = 8.dp))
+            if (g.counted) Text(g.progress(), style = text(14, 700, if (g.reached) Blue else Ink), modifier = Modifier.padding(start = 8.dp))
         }
     }
     if (open) Row(Modifier.padding(start = 50.dp, bottom = 10.dp, top = 2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         CapButton("Modifier") { actions.editGoal(g.goal) }
-        if (g.count > 0) CapButton("Retirer une fois") { actions.unmark(g) }
+        if (g.counted && g.count > 0) CapButton("Retirer une fois") { actions.unmark(g) }
     }
     HorizontalDivider(color = Hair)
 }

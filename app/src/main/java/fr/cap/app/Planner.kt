@@ -19,6 +19,7 @@ data class Settings(
     val pinned: Boolean = true,
     val loudWhenSilent: Boolean = false,
     val hideAll: Boolean = false,
+    val pinnedGoals: Boolean = true,
 )
 
 fun Long.toLocal(zone: ZoneId = ZoneId.systemDefault()): LocalDateTime = LocalDateTime.ofInstant(Instant.ofEpochMilli(this), zone)
@@ -61,6 +62,9 @@ class Planner(private val s: Settings, private val zone: ZoneId = ZoneId.systemD
         // Raté pendant le silence du soir : tant pis pour cette semaine, on ne réveille personne.
         return if (!at.isAfter(now) && quietEnd(now) != null) settle(firstDate(Repeat.Week, dayBit(weekday), today.plusDays(1)).atTime(MORNING), false) else at
     }
+
+    /** Prochain changement de l'objectif affiché : à chaque heure pile, sauf la nuit. */
+    fun nextTurn(now: LocalDateTime): LocalDateTime = now.truncatedTo(ChronoUnit.HOURS).plusHours(1).let { quietEnd(it) ?: it }
 
     /** Repousse hors du silence, et jamais avant 9 h pour une tâche sans heure. */
     private fun settle(at: LocalDateTime, timed: Boolean): LocalDateTime {

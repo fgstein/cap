@@ -163,4 +163,27 @@ class RemindersTest {
         assertTrue(old.goals().all().isEmpty())
         old.close()
     }
+
+    @Test fun notif_des_objectifs() = runBlocking {
+        fun pinned() = shadowOf(nm).getNotification(Notifs.GOALS_ID)
+        r.refresh()
+        assertNull(pinned())
+        r.saveGoal(Goal(title = "Etre plus detendu", target = 0, secret = true))
+        assertEquals(mask("Etre plus detendu"), pinned().extras.getCharSequence(Notification.EXTRA_TITLE).toString())
+        assertTrue(pinned().actions.isNullOrEmpty())
+        val calm = db.goals().all().single().id
+        // Rien à compter : ni la notif ni le widget ne doivent rien noter.
+        r.mark(calm); r.toggleGoal(calm)
+        assertTrue(db.goals().marks().isEmpty())
+        r.deleteGoal(calm)
+        r.saveGoal(Goal(title = "Sport", target = 1))
+        assertEquals("Noter une fois", pinned().actions.single().title)
+        // Atteint : il laisse la place jusqu'à lundi.
+        r.mark(db.goals().all().single().id)
+        assertNull(pinned())
+        r.unmark(db.goals().all().single().id)
+        assertNotNull(pinned())
+        app.prefs.save(app.prefs.settings.value.copy(pinnedGoals = false)); r.refresh()
+        assertNull(pinned())
+    }
 }

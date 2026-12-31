@@ -15,7 +15,8 @@ Application Android pour ne rien oublier : elle relance tant que ce n'est pas fa
 - Chaque rappel propose « Fait », « +1 h » et « Demain ».
 - Silence la nuit : 21 h - 8 h en semaine, minuit - 9 h les nuits de vendredi et samedi. Une heure choisie exprès sonne quand même.
 - Récurrences : chaque jour, certains jours de la semaine ou chaque mois. « Fait » avance à la prochaine date, sans jamais créer de doublon.
-- Objectifs : un nombre de fois par semaine et le total des semaines réussies. Une notif le matin si un jour est choisi, sinon seulement affichés dans le widget et le compteur.
+- Objectifs : un nombre de fois par semaine avec le total des semaines réussies, ou rien à compter (« Être plus détendu »). Une notif le matin si un jour est choisi.
+- Notif verte permanente pour les objectifs : un à la fois, elle change toutes les heures hors silence.
 - Mode privé, par élément ou pour tout : notifs, alarme et widget n'affichent que le début des mots.
 - Compteur permanent en haut de l'écran, et widget à cocher.
 - Fréquences et silence réglables. Aucun accès à Internet.

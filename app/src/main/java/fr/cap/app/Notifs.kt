@@ -14,6 +14,8 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Typeface
 import android.net.Uri
+import android.view.View
+import android.widget.RemoteViews
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.graphics.drawable.IconCompat
@@ -24,11 +26,14 @@ object Notifs {
     private const val REMIND = "rappels"
     private const val ALARM = "important"
     private const val PINNED = "jour"
+    private const val GOALS = "objectifs"
     private const val TAG = "tache"
     private const val GOAL_TAG = "objectif"
     private const val PINNED_ID = 1
     const val ALARM_ID = 2
+    const val GOALS_ID = 3
     private const val BLUE = 0xFF8AB4FF.toInt()
+    private const val GREEN = 0xFF5FD3B8.toInt()
     private const val RED = 0xFFFF7D8A.toInt()
 
     fun createChannels(context: Context) {
@@ -45,6 +50,7 @@ object Notifs {
                 lockscreenVisibility = Notification.VISIBILITY_PUBLIC
             },
             NotificationChannel(PINNED, "Compteur du jour", NotificationManager.IMPORTANCE_LOW).apply { setShowBadge(false) },
+            NotificationChannel(GOALS, "Objectifs", NotificationManager.IMPORTANCE_LOW).apply { setShowBadge(false) },
         ))
     }
 
@@ -120,25 +126,61 @@ object Notifs {
                 .setSmallIcon(R.drawable.ic_cap)
                 .setColor(BLUE)
                 .setContentTitle(g.goal.shown(s))
-                .setContentText("Objectif du jour, ${g.progress()} cette semaine")
+                .setContentText(if (g.counted) "Objectif du jour, ${g.progress()} cette semaine" else "Objectif du jour")
                 .setContentIntent(openApp(context))
                 .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
                 .setCategory(NotificationCompat.CATEGORY_REMINDER)
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setSilent(quiet || !isDue)
-                .addAction(0, "Fait", PendingIntent.getBroadcast(
-                    context, 0,
-                    Intent(context, ActionReceiver::class.java).setAction(ActionReceiver.MARK).setData(Uri.parse("cap:goal${g.goal.id}")).putExtra(ActionReceiver.GOAL, g.goal.id),
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-                ))
-                .build()
-            post(context, GOAL_TAG, g.goal.id.toInt(), n)
+            if (g.counted) n.addAction(0, "Fait", mark(context, g.goal.id))
+            post(context, GOAL_TAG, g.goal.id.toInt(), n.build())
             quiet = true
         }
     }
 
+    private fun mark(context: Context, goal: Long): PendingIntent = PendingIntent.getBroadcast(
+        context, 0,
+        Intent(context, ActionReceiver::class.java).setAction(ActionReceiver.MARK).setData(Uri.parse("cap:goal$goal")).putExtra(ActionReceiver.GOAL, goal),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+    )
+
+    /** Objectifs, en permanence et en vert : un à la fois, tous une fois dépliée. */
+    fun pinGoals(context: Context, goals: List<GoalState>, at: LocalDateTime, s: Settings) {
+        val now = goals.turn(at) ?: return NotificationManagerCompat.from(context).cancel(GOALS_ID)
+        fun line(g: GoalState) = g.goal.shown(s) + if (g.counted) "  ${g.progress()}" else ""
+        val others = goals.filter { it != now }.map(::line)
+        // Android réserve les notifications colorées à quelques usages : le fond vert est donc dessiné par Cap.
+        fun view(full: Boolean) = RemoteViews(context.packageName, R.layout.notif_goal).apply {
+            setTextViewText(R.id.goal_now, line(now))
+            if (full && others.isNotEmpty()) {
+                val more = others.size - 6
+                setViewVisibility(R.id.goal_others, View.VISIBLE)
+                setTextViewText(R.id.goal_others, (others.take(6) + if (more > 0) listOf("et $more de plus") else emptyList()).joinToString("\n"))
+            }
+        }
+        val b = NotificationCompat.Builder(context, GOALS)
+            .setSmallIcon(R.drawable.ic_goal)
+            .setColor(GREEN)
+            .setContentTitle(now.goal.shown(s))
+            .setSubText("Objectifs")
+            .setCustomContentView(view(false))
+            .setCustomBigContentView(view(true))
+            .setStyle(NotificationCompat.DecoratedCustomViewStyle())
+            .setContentIntent(openApp(context))
+            .setOngoing(true)
+            .setSilent(true)
+            .setOnlyAlertOnce(true)
+            .setShowWhen(false)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            // Sinon Android la range avec le compteur du jour, et on ne voit plus la couleur.
+            .setGroup("objectifs")
+            .setDeleteIntent(action(context, ActionReceiver.WAKE, 0))
+        if (now.counted) b.addAction(0, "Noter une fois", mark(context, now.goal.id))
+        post(context, null, GOALS_ID, b.build())
+    }
+
     /** Compteur permanent, silencieux. L'icône dans la barre du haut est le nombre lui-même. */
-    fun pin(context: Context, todo: List<Task>, goals: List<GoalState>, done: Int, tomorrow: Int, s: Settings) {
+    fun pin(context: Context, todo: List<Task>, done: Int, tomorrow: Int, s: Settings) {
         val n = todo.size
         val b = NotificationCompat.Builder(context, PINNED)
             .setContentTitle(when (n) {
@@ -160,13 +202,10 @@ object Notifs {
             b.setSmallIcon(R.drawable.ic_cap)
             if (tomorrow > 0) b.setContentText("Demain : $tomorrow")
         } else b.setSmallIcon(number(n)).setContentText(todo.joinToString(", ") { it.shown(s) })
-        if (n > 0 || goals.isNotEmpty()) {
-            // Android n'affiche que quelques lignes : on garde de la place pour les objectifs.
-            val room = 6 - minOf(goals.size, 3)
+        if (n > 0) {
             val lines = NotificationCompat.InboxStyle()
-            todo.take(room).forEach { lines.addLine((if (it.important) "! " else "") + it.shown(s)) }
-            if (n > room) lines.addLine("et ${n - room} de plus")
-            goals.take(3).forEach { lines.addLine("Objectif : ${it.goal.shown(s)} ${it.progress()}") }
+            todo.take(6).forEach { lines.addLine((if (it.important) "! " else "") + it.shown(s)) }
+            if (n > 6) lines.addLine("et ${n - 6} de plus")
             b.setStyle(lines)
         }
         if (done > 0) b.setSubText("$done sur ${n + done}").setProgress(n + done, done, false)

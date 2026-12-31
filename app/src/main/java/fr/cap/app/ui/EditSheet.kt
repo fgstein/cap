@@ -213,23 +213,24 @@ fun GoalSheet(goal: Goal?, onDismiss: () -> Unit, onSave: (Goal) -> Unit, onDele
 @Composable
 fun GoalForm(goal: Goal?, onSave: (Goal) -> Unit, onDelete: (Goal) -> Unit, focus: Boolean = true) {
     var title by rememberSaveable { mutableStateOf(goal?.title ?: "") }
-    var target by rememberSaveable { mutableStateOf(goal?.target ?: 1) }
+    var target by rememberSaveable { mutableStateOf(goal?.target?.takeIf { it > 0 } ?: 1) }
+    var counted by rememberSaveable { mutableStateOf(goal?.target != 0) }
     var weekday by rememberSaveable { mutableStateOf(goal?.weekday) }
     var secret by rememberSaveable { mutableStateOf(goal?.secret ?: false) }
     val requester = remember { FocusRequester() }
     fun save() {
         if (title.isBlank()) return
         val base = goal ?: Goal(title = "")
-        onSave(base.copy(title = title.trim(), target = target, weekday = weekday, secret = secret, notifiedDay = if (goal?.weekday == weekday) goal?.notifiedDay else null))
+        onSave(base.copy(title = title.trim(), target = if (counted) target else 0, weekday = weekday, secret = secret, notifiedDay = if (goal?.weekday == weekday) goal?.notifiedDay else null))
     }
     Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Text(if (goal == null) "Nouvel objectif" else "Modifier l’objectif", style = text(18, 800, Ink))
-        TitleField(title, { title = it }, "Sport, lire, bien dormir…", "Objectif", requester, ::save)
-        Text("Combien de fois par semaine", style = text(14, 500, Ink))
-        Cells((1..7).map { it to "$it" }, { "$it fois par semaine" }, { it == target }) { target = it }
+        TitleField(title, { title = it }, "Sport, lire, être plus détendu…", "Objectif", requester, ::save)
+        SwitchRow("Compter les fois par semaine", if (counted) "Combien de fois :" else "Juste à garder en tête, rien à noter", counted) { counted = it }
+        if (counted) Cells((1..7).map { it to "$it" }, { "$it fois par semaine" }, { it == target }) { target = it }
         Column {
             Text("Me le rappeler un jour précis", style = text(14, 500, Ink))
-            Text(weekday?.let { "Une seule notif, le ${weekdayName(it)} matin" } ?: "Facultatif. Sans jour, l’objectif reste affiché dans le widget.", style = text(13, 500, Muted))
+            Text(weekday?.let { "Une seule notif, le ${weekdayName(it)} matin" } ?: "Facultatif. Sans jour, l’objectif tourne dans la notif verte et reste dans le widget.", style = text(13, 500, Muted))
         }
         DayPicker({ it == weekday }) { weekday = if (weekday == it) null else it }
         SwitchRow("Privé", privateHint(title), secret) { secret = it }

@@ -53,12 +53,12 @@ class CapWidget : AppWidgetProvider() {
 
         private fun goalRow(context: Context, g: GoalState, s: Settings) = RemoteViews(context.packageName, R.layout.widget_row).apply {
             val title = g.goal.shown(s)
-            setImageViewResource(R.id.box, if (g.reached) R.drawable.box_done else R.drawable.box_goal)
+            setImageViewResource(R.id.box, when { !g.counted -> R.drawable.box_aim; g.reached -> R.drawable.box_done; else -> R.drawable.box_goal })
             setTextViewText(R.id.name, title)
-            setTextViewText(R.id.sub, "Objectif, ${g.progress()} cette semaine")
+            setTextViewText(R.id.sub, if (g.counted) "Objectif, ${g.progress()} cette semaine" else "Objectif")
             setTextColor(R.id.sub, BLUE)
             setOnClickFillInIntent(R.id.row, Intent().putExtra(ActionReceiver.GOAL, g.goal.id))
-            setContentDescription(R.id.row, (if (g.reached) "Annuler la dernière fois : " else "Noter une fois : ") + title)
+            setContentDescription(R.id.row, when { !g.counted -> "Objectif : "; g.reached -> "Annuler la dernière fois : "; else -> "Noter une fois : " } + title)
         }
 
         private fun row(context: Context, t: Task, today: LocalDate, s: Settings) = RemoteViews(context.packageName, R.layout.widget_row).apply {

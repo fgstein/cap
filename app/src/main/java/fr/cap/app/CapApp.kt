@@ -37,6 +37,7 @@ class Prefs(context: Context) {
             p.getInt("quietFrom", d.quietFrom), p.getInt("quietTo", d.quietTo),
             p.getInt("weekendFrom", d.weekendFrom), p.getInt("weekendTo", d.weekendTo),
             p.getBoolean("pinned", d.pinned), p.getBoolean("loudWhenSilent", d.loudWhenSilent), p.getBoolean("hideAll", d.hideAll),
+            p.getBoolean("pinnedGoals", d.pinnedGoals),
         )
     }
 
@@ -45,7 +46,7 @@ class Prefs(context: Context) {
             .putInt("everyDay", s.everyDay).putInt("everyTimed", s.everyTimed).putInt("everyImportant", s.everyImportant)
             .putInt("quietFrom", s.quietFrom).putInt("quietTo", s.quietTo)
             .putInt("weekendFrom", s.weekendFrom).putInt("weekendTo", s.weekendTo)
-            .putBoolean("pinned", s.pinned).putBoolean("loudWhenSilent", s.loudWhenSilent).putBoolean("hideAll", s.hideAll)
+            .putBoolean("pinned", s.pinned).putBoolean("loudWhenSilent", s.loudWhenSilent).putBoolean("hideAll", s.hideAll).putBoolean("pinnedGoals", s.pinnedGoals)
             .apply()
         state.value = s
     }

@@ -47,12 +47,12 @@ class Reminders(private val context: Context, private val dao: TaskDao, private 
         val late = g.weekday == local.dayOfWeek.value && local.toLocalTime() >= Planner.MORNING
         goals.insert(if (late) g.copy(notifiedDay = local.toLocalDate().toEpochDay()) else g)
     }
-    suspend fun mark(id: Long) = change { goals.get(id)?.let { addMark(it) } }
+    suspend fun mark(id: Long) = change { goals.get(id)?.takeIf { it.target > 0 }?.let { addMark(it) } }
     suspend fun unmark(id: Long) = change { removeMark(id) }
 
     /** Depuis le widget : une fois de plus, ou annuler la dernière si l'objectif est déjà atteint. */
     suspend fun toggleGoal(id: Long) = change {
-        val g = goals.get(id) ?: return@change
+        val g = goals.get(id)?.takeIf { it.target > 0 } ?: return@change
         if (GoalState.of(listOf(g), goals.marks(), now().toLocal().toLocalDate()).first().reached) removeMark(id) else addMark(g)
     }
 
@@ -118,11 +118,15 @@ class Reminders(private val context: Context, private val dao: TaskDao, private 
         val doneToday = dao.doneSince(today.atStartOfDay().toMillis())
         val todo = open.filter { it.date <= today }
         val free = states.filter { it.goal.weekday == null }
-        if (settings.pinned) Notifs.pin(context, todo, free.filter { !it.reached }, doneToday.size, open.count { it.date == today.plusDays(1) }, settings)
+        if (settings.pinned) Notifs.pin(context, todo, doneToday.size, open.count { it.date == today.plusDays(1) }, settings)
         else Notifs.unpin(context)
+        // Un objectif atteint laisse la place aux autres jusqu'à lundi.
+        val shownGoals = if (settings.pinnedGoals) states.filter { !it.reached } else emptyList()
+        Notifs.pinGoals(context, shownGoals, local, settings)
+        val turn = if (shownGoals.size > 1) planner.nextTurn(local) else null
         CapWidget.update(context, todo, doneToday, free, today, settings)
 
-        schedule(open, next, goals.all().mapNotNull { planner.next(it, local) }, today.plusDays(1).atStartOfDay())
+        schedule(open, next, goals.all().mapNotNull { planner.next(it, local) } + listOfNotNull(turn), today.plusDays(1).atStartOfDay())
     }
 
     /** Un seul réveil programmé à la fois : le plus proche. Minuit compte, pour changer de jour. */

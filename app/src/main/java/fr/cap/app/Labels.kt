@@ -22,9 +22,10 @@ fun LocalDate.label(today: LocalDate): String = when (ChronoUnit.DAYS.between(to
 fun String.cap1() = replaceFirstChar { it.titlecase(Locale.FRENCH) }
 
 /** « 1/3 » et « 12 semaines réussies », ou la règle tant qu'aucune semaine n'est réussie. */
-fun GoalState.progress() = "$count/${goal.target}"
+fun GoalState.progress() = if (counted) "$count/${goal.target}" else ""
 fun GoalState.weeksLabel(): String {
     val day = goal.weekday?.let { ", ${weekdayName(it)}" } ?: ""
+    if (!counted) return "À garder en tête$day"
     return when (weeks) {
         0 -> "${goal.target} fois par semaine"
         1 -> "1 semaine réussie"

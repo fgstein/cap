@@ -9,6 +9,7 @@ import androidx.room.Query
 import kotlinx.coroutines.flow.Flow
 import java.time.DayOfWeek
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.temporal.TemporalAdjusters
 
 /** Objectif au long cours : un nombre de fois par semaine, sans jamais être en retard. */
@@ -16,6 +17,7 @@ import java.time.temporal.TemporalAdjusters
 data class Goal(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val title: String,
+    /** Fois par semaine ; 0 = rien à compter, seulement à garder en tête. */
     val target: Int = 1,
     /** Jour du rappel, 1 = lundi ; null = aucun rappel. */
     val weekday: Int? = null,
@@ -48,11 +50,16 @@ interface GoalDao {
     suspend fun deleteLast(goal: Long, from: Long)
 }
 
+/** L'objectif mis en avant à cette heure : chacun son tour, et pas toujours à la même heure d'un jour à l'autre. */
+fun List<GoalState>.turn(at: LocalDateTime): GoalState? =
+    if (isEmpty()) null else this[((at.toLocalDate().toEpochDay() * 25 + at.hour) % size).toInt()]
+
 fun LocalDate.monday(): LocalDate = with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
 
 /** Où en est un objectif : fois faites cette semaine, et total des semaines réussies. */
 data class GoalState(val goal: Goal, val count: Int, val weeks: Int, val markedToday: Boolean) {
-    val reached get() = count >= goal.target
+    val counted get() = goal.target > 0
+    val reached get() = counted && count >= goal.target
 
     companion object {
         fun of(goals: List<Goal>, marks: List<Mark>, today: LocalDate): List<GoalState> {
@@ -62,7 +69,7 @@ data class GoalState(val goal: Goal, val count: Int, val weeks: Int, val markedT
                 val weeks = byGoal[g.id].orEmpty().groupBy { LocalDate.ofEpochDay(it.day).monday() }
                 val now = weeks[monday].orEmpty()
                 val past = weeks.count { (week, m) -> week != monday && m.size >= m.last().target }
-                GoalState(g, now.size, past + if (now.size >= g.target) 1 else 0, now.any { it.day == today.toEpochDay() })
+                GoalState(g, now.size, past + if (g.target > 0 && now.size >= g.target) 1 else 0, now.any { it.day == today.toEpochDay() })
             }
         }
     }

@@ -74,6 +74,8 @@ fun SettingsScreen(s: Settings, onChange: (Settings) -> Unit, onSetup: () -> Uni
         Toggle("Tout masquer hors de l’appli", s.hideAll) { onChange(s.copy(hideAll = it)) }
         Text("Notifs, alarme et widget n’affichent que le début des mots : « App… plo… ».", style = text(13, 500, Muted))
         Toggle("Compteur du jour en haut de l’écran", s.pinned) { onChange(s.copy(pinned = it)) }
+        Toggle("Objectifs en haut de l’écran", s.pinnedGoals) { onChange(s.copy(pinnedGoals = it)) }
+        Text("Notif verte, silencieuse. L’objectif affiché change toutes les heures.", style = text(13, 500, Muted))
         Toggle("Alarme sonore même en silencieux", s.loudWhenSilent) { onChange(s.copy(loudWhenSilent = it)) }
         Text("Sans cette option, l’alarme vibre mais ne sonne pas en silencieux.", style = text(13, 500, Muted))
         Spacer(Modifier.height(24.dp))
